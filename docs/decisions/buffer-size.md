@@ -30,7 +30,29 @@ after it, both sleeping 0–2 ms per item in a fixed pattern, 400 items.
 The minimums scatter between two modes of the thread scheduling (about 2× apart, as in `docs/decisions/worker-pool.md`),
 so the medians are the reading; differences of a few percent need `bin/ab.py`.
 
+**Measured** (2026-11-19; the inline backend, async leaves with one output per input, inputs without end)
+
+What a run has taken when its reader holds one output and the run has gone quiet.
+
+- A chain takes what its queues and tasks hold: the queue of the run's inputs, `max(10, 2 × c)` for the concurrency c of
+  the first step, a task and its item per concurrency of each step, the output queue of each step, the output in the
+  reader's hand and the input in the feeder's. One leaf took exactly that at each of five concurrencies from 1 to 16
+  with each of three buffers from 1 to 20, and a chain of three leaves as well. A test states that number for chains of
+  one to three async steps with drawn concurrencies and buffers
+  (`test_a_waiting_chain_has_taken_what_its_queues_and_tasks_hold` in `tests/interpreters/test_streaming.py`,
+  2026-11-22), so that the sizes of the user guide are tested: it catches an output queue of twice its size, which the
+  bound of 2000 inputs for generated pipelines misses, a step with one task more, and a queue without a bound
+  (`bin/mutant.py`).
+- An event-loop step in front of a leaf of concurrency 8 took 38, with its output queue at `max(10, 2 × 8)`, as the user
+  guide says.
+- A route takes its inputs up to the first one whose branch is full, so what `left(f)` takes depends on the order of the
+  inputs, and a larger buffer of f may take fewer of them: with two `Right` then a `Left` in turn, 71 inputs at a buffer
+  of 1 and 68 at 4 and at 20; with inputs of one side only, the same or more.
+
 **Rejected**
 
+- a bound of the inputs taken for every generated 1:1 pipeline, the sum of what the queues and tasks of its term hold
+  (it is loose by the branches that an input does not take, and it needs a rule per combinator that no measurement has
+  confirmed: a route takes by the order of its inputs)
 - a default that grows with the step's concurrency, as the event-loop queues do (`max(10, 2 × concurrency)`): up to 8%
   for cheap io tasks at concurrency 16 by the medians, within the spread; not measured with `bin/ab.py`

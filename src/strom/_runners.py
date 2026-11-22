@@ -110,7 +110,9 @@ async def _run[I, O](
     async with asyncio.TaskGroup() as tg:
         inq, outq = start_streaming(stage, tg, context)
         tg.create_task(_feed(inputs, inq, context))
-        ready.set_result(outq)
+        # a consumer that was cancelled while it waited has cancelled `ready`: the block's group cancels this task
+        if not ready.cancelled():
+            ready.set_result(outq)
 
 
 async def _feed[I](inputs: Iterable[I] | AsyncIterable[I], inq: asyncio.Queue[I], context: RunContext) -> None:

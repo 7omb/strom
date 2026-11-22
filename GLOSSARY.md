@@ -31,8 +31,8 @@ combinators build them from stages.
 - **product semantics**: what the combinators on pairs mean: `first` and `second` pair each output with the
   passed-through element, `product` pairs each output of one branch with each output of the other for the same input.
 - **sum semantics**: what `route` means: each input goes to one branch by its tag, and each output keeps the tag.
-- **tag**: `Left` or `Right`, a value of the sum type `Left[A] | Right[C]` that a route takes and emits (`left` and
-  `right` are combinators, `Left` and `Right` tags); `tag_by` tags items by a predicate.
+- **tag**: `Left` or `Right`, a value of the sum type `Either[A, C]` (`Left[A] | Right[C]`) that a route takes and emits
+  (`left` and `right` are combinators, `Left` and `Right` tags); `tag_by` tags items by a predicate.
 - **gather** (`gather`): the combinator that emits, per input, the list of a stage's outputs on it.
 - **loop** (`loop`): the combinator that applies a stage to each input and again to each `Left` it emits, and emits each
   `Right`. Not the *event loop*.

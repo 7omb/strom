@@ -21,7 +21,7 @@ def is_odd(item: int) -> bool:
     return item % 2 == 1
 
 
-def to_right(item: int) -> list[P.Left[int] | P.Right[int]]:
+def to_right(item: int) -> list[P.Either[int, int]]:
     return [P.Right(item)]
 
 
@@ -103,8 +103,8 @@ def test_every_stage_kind_goes_through_every_dispatcher() -> None:
     through_every_dispatcher(pairs, [(1, 10)], checked)  # FocusedStep
     through_every_dispatcher(P.stage(inc) | io_inc, [1, 2], checked)  # Chain
     through_every_dispatcher(P.product(io_inc, P.stage(inc)), [(1, 10)], checked)  # Join
-    routed: P.Stage[P.Left[int] | P.Right[int], P.Left[int] | P.Right[int]] = P.route(io_inc, P.stage(inc))
-    tagged: list[P.Left[int] | P.Right[int]] = [P.Left(1), P.Right(10)]
+    routed: P.Stage[P.Either[int, int], P.Either[int, int]] = P.route(io_inc, P.stage(inc))
+    tagged: list[P.Either[int, int]] = [P.Left(1), P.Right(10)]
     through_every_dispatcher(routed, tagged, checked)  # Route
     through_every_dispatcher(P.gather(P.io_stage(many)), [3, 0], checked)  # Gather
     looping: P.Stage[Countdown, int] = P.loop(countdown_body(io_inc))

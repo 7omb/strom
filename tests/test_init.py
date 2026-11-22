@@ -59,6 +59,7 @@ def test_public_interface() -> None:
             "product",
             "Left",
             "Right",
+            "Either",
             "route",
             "left",
             "right",
@@ -166,7 +167,7 @@ def test_the_examples_of_the_user_guide_give_the_outputs_it_shows() -> None:
     lifted: P.Stage[tuple[int, str], tuple[int, str]] = P.first(P.stage(upto))
     pairs = P.product(P.stage(upto), P.stage(letters))
     twice: P.Stage[int, tuple[int, int]] = P.duplicate()
-    tags: list[P.Left[int] | P.Right[int]] = [P.Left(2), P.Right(-5)]
+    tags: list[P.Either[int, int]] = [P.Left(2), P.Right(-5)]
     dropped = ": a branch without outputs drops the input"
     lines = [
         guide_line("first(upto)", lifted, [(2, "x")], [(1, "x"), (2, "x")]),

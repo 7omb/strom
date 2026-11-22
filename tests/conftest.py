@@ -5,7 +5,16 @@ Layout: one test module per library module, in the sub-package's directory witho
 behaviour it checks, also when it runs a whole pipeline. Three modules map to no library module:
 `test_init.py` (the public interface), `test_packages.py` (the import order of the packages, read from their
 sources with `package_imports.py`) and `test_typing.py` (static typing). Shared helpers are in
-`helpers.py`, the generated pipelines in `strategies.py`; each test module creates its own test data.
+`helpers.py`, the generated pipelines in `strategies.py` (on ints) and `typed_stages.py` (of pairs, sums and
+lists too), their leaves in `hash_leaves.py` and their items in `items.py`. A generated pipeline is a term
+(`terms.py`) whose stage is built later (`term_stages.py`), and a law of terms is data (`laws.py`): an equation
+that the operations of `rewriting.py` work on, the algebra of term rewriting, which knows no strom and is tested
+on a language of its own. The laws of the combinators are in `term_laws.py`, which `stages/test_combinators.py`
+tests, and `enumeration.py` is the enumerator of small terms, a command that prints the equations which those
+laws do not explain; `stages/test_law_completeness.py` holds them against the laws and the accepted laws.
+Each of these but the list of laws has a test module of its own; `typed_rejections.py`
+holds compositions of generated stages that the type checkers must reject, which no test runs; each test module
+creates its own test data.
 The examples are not part of the tests: `bin/run_examples.py` runs them.
 
 The development tools (`strom_tools` in `tools/`, which the scripts in `bin/` and the Claude Code hooks run) are

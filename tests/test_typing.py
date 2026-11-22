@@ -21,7 +21,7 @@ STATIC_SETUP: str = """
 from collections.abc import AsyncIterator, Iterator, Sequence
 from strom import (Stage, Pools, PoolConfig, Threads, Processes, FromExecutor, async_stage, cpu_stage,
                       duplicate, where, first, flatten, identity, io_stage, product, stage, stream, Left, Right,
-                      route, left, right, tag_by, gather, loop)
+                      Either, route, left, right, tag_by, gather, loop)
 from strom.metrics import (Enclosing, Event, Hint, InputHandled, Recorder, RunStats, StatsRecorder, StepId,
                               StepStats)
 from concurrent.futures import ThreadPoolExecutor
@@ -62,6 +62,7 @@ def halve(n: int) -> list[int]: return [n // 2]
 def as_left(s: str) -> list[Left[str]]: return [Left(s)]
 def countdown(n: int) -> list[Left[int] | Right[str]]: return [Left(n - 1)] if n > 0 else [Right(str(n))]
 def mistyped_countdown(n: int) -> list[Left[str] | Right[str]]: return [Left(str(n))]
+def either_countdown(n: int) -> list[Either[int, str]]: return countdown(n)
 from contextlib import contextmanager
 from strom import WorkerHandle, using, worker_handle
 class Engine: ...
@@ -160,6 +161,7 @@ STATIC_CHECKS = [
         "typing.AsyncIterator[static_check.Score]",
         "a run's outputs, inside its block",
     ),
+    reveals("R23", "loop(stage(either_countdown))", "Stage[int, str]", "loop of a body typed with Either"),
     rejects(
         "E1",
         "e1 = stream(ANALYZE, ['a'], pools)",
@@ -264,6 +266,11 @@ STATIC_CHECKS = [
         "U10",
         "u10: Stage[str, Left[int] | Right[str]] = strings | stage(as_left) | route(stage(to_int), stage(chars_list))",
         "a stage emitting only Left values feeds a route",
+    ),
+    accepts(
+        "U17",
+        "u17: Stage[Either[str, int], Either[object, int]] = route(stage(to_int), stage(halve))",
+        "Either is the union of the tags, covariant like them",
     ),
     accepts("U11", 'u11 = Enclosing(1, "g", "body")', "the body of a gather or loop"),
     accepts("U12", "u12 = stream(stage(text_of), [1, 'a'], pools)", "inputs for a stage on object"),

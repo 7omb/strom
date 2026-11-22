@@ -2,29 +2,22 @@
 
 from collections.abc import AsyncIterable, Callable, Iterable
 
-from strom._stages.model import DEFAULT_BUFFER_SIZE, AsyncExpand, Expand, Leaf, Left, Right, Stage, Step
+from strom._stages.model import DEFAULT_BUFFER_SIZE, AsyncExpand, Either, Expand, Leaf, Left, Right, Stage, Step
 
 
 def name_of(fn: object, name: str | None, default: str = "stage") -> str:
-    """`name`, or else the name of `fn`: the default name of a stage built from `fn` (or of a worker handle of
-    an opener)."""
+    """`name`, or else the name of `fn`: the default name of a stage built from `fn`."""
     if name is not None:
         return name
-    # getattr like `close_if_closable`: a value lookup, no runtime type check; objects without a
-    # name (e.g. partial) get `default`
-    fn_name: str = getattr(fn, "__name__", default)
+    fn_name: str = getattr(fn, "__name__", default)  # objects without a name (e.g. a partial) get `default`
     return fn_name
-
-
-# Factories: see the table in the package docstring.
 
 
 def _make_step[I, O](leaf: Leaf[I, O], name: str, concurrency: int = 1, buffer_size: int | None = None) -> Stage[I, O]:
     return Step(name=name, leaf=leaf, concurrency=concurrency, buffer_size=buffer_size)
 
 
-# ---- stages: the items of fn(item) (1:0..n). The iterator of fn(item) is closed when the run stops
-# consuming it.
+# ---- stages of a user function: the items of fn(item) (1:0..n); see the table in the package docstring
 def stage[I, O](fn: Callable[[I], Iterable[O]], *, name: str | None = None) -> Stage[I, O]:
     """Emits the items of fn(item) one by one, on the event loop.
 
@@ -39,9 +32,7 @@ def async_stage[I, O](
     buffer_size: int = DEFAULT_BUFFER_SIZE,
     name: str | None = None,
 ) -> Stage[I, O]:
-    """Emits the items of the async iterable fn(item), on the event loop.
-
-    fn is e.g. an async generator function."""
+    """Emits the items of the async iterable fn(item), on the event loop."""
     return _make_step(AsyncExpand(fn=fn), name_of(fn, name), concurrency, buffer_size)
 
 
@@ -54,10 +45,9 @@ def io_stage[I, O](
 ) -> Stage[I, O]:
     """Emits the items of fn(item) as they come, on the shared "io" pool.
 
-    fn and the iteration block (e.g. a DB cursor or a paginated API). An iterator is streamed: one pool task
-    per item (the first also calls fn) plus one finding the end, all on the thread that opened it, so no
-    thread is held between its items. A list or a tuple has nothing to stream and comes whole, in the one
-    pool task that calls fn: a 1:1 function returns a one-item list."""
+    fn and the iteration may block (e.g. a DB cursor). An iterator is streamed: one pool task per item plus
+    one finding the end, all on the thread that opened it. A list or a tuple comes whole, in the one pool
+    task that calls fn: a 1:1 function returns a one-item list."""
     return _make_step(Expand(fn=fn, resource="io"), name_of(fn, name), concurrency, buffer_size)
 
 
@@ -70,8 +60,8 @@ def cpu_stage[I, O](
 ) -> Stage[I, O]:
     """Emits the items of fn(item), computed on the shared "cpu" pool in ONE pool task per input.
 
-    All items are collected there first. With a backend without shared memory (processes, the default
-    of `Pools.open`), fn must be a top-level function and its input and output items picklable."""
+    With a backend without shared memory (processes, the default of `Pools.open`), fn must be a top-level
+    function and its input and output items picklable."""
     return _make_step(Expand(fn=fn, resource="cpu"), name_of(fn, name), concurrency, buffer_size)
 
 
@@ -93,10 +83,10 @@ def where[T](pred: Callable[[T], bool], *, name: str | None = None) -> Stage[T, 
     return stage(keep, name=name_of(pred, name))
 
 
-def tag_by[T](pred: Callable[[T], bool], *, name: str | None = None) -> Stage[T, Left[T] | Right[T]]:
+def tag_by[T](pred: Callable[[T], bool], *, name: str | None = None) -> Stage[T, Either[T, T]]:
     """Left(item) if the cheap, non-blocking `pred` is true, else Right(item), on the event loop."""
 
-    def tag(item: T) -> Iterable[Left[T] | Right[T]]:
+    def tag(item: T) -> Iterable[Either[T, T]]:
         return (Left(item),) if pred(item) else (Right(item),)
 
     return stage(tag, name=name_of(pred, name))
@@ -111,7 +101,7 @@ def identity[T](*, name: str = "identity") -> Stage[T, T]:
     return stage(same, name=name)
 
 
-# ---- plumbing for pairs and tags (event-loop stages, 1:1; fused with their neighbours)
+# ---- plumbing for pairs and tags (event-loop stages, 1:1)
 def duplicate[T](*, name: str = "duplicate") -> Stage[T, tuple[T, T]]:
     """x -> (x, x). Both elements reference the SAME object: use immutable items."""
 
@@ -148,10 +138,10 @@ def snd[B](*, name: str = "snd") -> Stage[tuple[object, B], B]:
     return stage(second_element, name=name)
 
 
-def untag[T](*, name: str = "untag") -> Stage[Left[T] | Right[T], T]:
+def untag[T](*, name: str = "untag") -> Stage[Either[T, T], T]:
     """Left(x) -> x, Right(x) -> x: the value of either tag, e.g. after `route` (Haskell `either id id`)."""
 
-    def value(item: Left[T] | Right[T]) -> Iterable[T]:
+    def value(item: Either[T, T]) -> Iterable[T]:
         match item:
             case Left(x) | Right(x):
                 return (x,)

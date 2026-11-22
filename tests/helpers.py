@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast, override
+from typing import Literal, cast, override
 from unittest import mock
 
 import pytest
@@ -100,7 +100,7 @@ def add_pair(pair: tuple[int, int]) -> list[int]:
     return [pair[0] + pair[1]]
 
 
-type Tagged = P.Left[int] | P.Right[int]
+type Tagged = P.Either[int, int]
 
 
 def tagged_items() -> list[Tagged]:
@@ -115,7 +115,7 @@ def to_right(item: int) -> list[P.Right[int]]:
     return [P.Right(item)]
 
 
-def countdown_from(item: int) -> Iterator[P.Left[int] | P.Right[int]]:
+def countdown_from(item: int) -> Iterator[P.Either[int, int]]:
     """Emits the item and feeds back the next smaller one: iterated, item, item - 1, ..., 0."""
     yield P.Right(item)
     if item > 0:
@@ -132,13 +132,13 @@ def with_depth(item: int) -> list[Countdown]:
     return [(item, abs(item) % 2)]
 
 
-def count_down(countdown: Countdown) -> list[P.Left[Countdown] | P.Right[int]]:
+def count_down(countdown: Countdown) -> list[P.Either[Countdown, int]]:
     """Feeds the item back while its depth lasts, then emits it."""
     item, depth = countdown
     return [P.Left((item, depth - 1))] if depth > 0 else [P.Right(item)]
 
 
-def countdown_body(stage: P.Stage[int, int]) -> P.Stage[Countdown, P.Left[Countdown] | P.Right[int]]:
+def countdown_body(stage: P.Stage[int, int]) -> P.Stage[Countdown, P.Either[Countdown, int]]:
     """Applies `stage` to the item and feeds it back while its depth lasts."""
     lifted: P.Stage[Countdown, Countdown] = P.first(stage)
     return lifted | P.stage(count_down)
@@ -542,9 +542,31 @@ async def outputs_of[I, O](
 
 
 RUN_LIMIT_TIME = 5.0
-"""Seconds that a run of a sync test may take (`_run_alone`): a stalled run then fails its Hypothesis example, which
+"""Seconds that a run of a sync test may take (`run_on_threads`): a stalled run then fails its Hypothesis example, which
 shrinks to a minimal pipeline, instead of hanging until pytest-timeout ends the process. Each shrink of a stall waits
 this long: far below that timeout (`docs/decisions/test-timeouts.md`)."""
+
+
+def run_on_threads[T](
+    body: Callable[[P.Pools], Awaitable[T]], io_workers: int = 8, cpu_backend: P.CpuBackendKind = "thread"
+) -> T:
+    """`body` in an event loop of its own, with temporary pools, within `RUN_LIMIT_TIME`; the pools are closed (all
+    their tasks finished) on return. For sync tests, e.g. the Hypothesis tests; without threads: `run_inline`."""
+
+    async def run() -> T:
+        async with (
+            asyncio.timeout(RUN_LIMIT_TIME),
+            P.Pools.open(cpu_workers=2, io_workers=io_workers, cpu_backend=cpu_backend) as pools,
+        ):
+            return await body(pools)
+
+    return asyncio.run(run())
+
+
+type BackendKind = Literal["inline", "threads"]
+"""Where a sync test runs a pipeline: on the inline backends (`run_inline`, `collect_inline`) or on thread pools
+(`run_on_threads`, `collect`)."""
+BACKEND_KINDS: list[BackendKind] = ["inline", "threads"]
 
 
 def _run_alone[I, O](
@@ -554,17 +576,12 @@ def _run_alone[I, O](
     cpu_backend: P.CpuBackendKind,
     recorder: Recorder | None = None,
 ) -> list[O]:
-    """A run in an event loop of its own, with temporary pools, within `RUN_LIMIT_TIME`; the pools are closed (all
-    their tasks finished) on return. For sync tests, e.g. the Hypothesis tests."""
+    """A run of its own (`run_on_threads`)."""
 
-    async def run() -> list[O]:
-        async with (
-            asyncio.timeout(RUN_LIMIT_TIME),
-            P.Pools.open(cpu_workers=2, io_workers=io_workers, cpu_backend=cpu_backend) as pools,
-        ):
-            return await outputs_of(stage, inputs, pools, recorder=recorder)
+    async def body(pools: P.Pools) -> list[O]:
+        return await outputs_of(stage, inputs, pools, recorder=recorder)
 
-    return asyncio.run(run())
+    return run_on_threads(body, io_workers, cpu_backend)
 
 
 def collect[I, O](

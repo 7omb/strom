@@ -107,16 +107,42 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
 **Semantics**
 
 - A stage maps one input to an effectful bag of outputs; every leaf is 1:0..n (a 1:1 function returns a 1-item
-  iterable). A run applies a stage to each item of its inputs: the union of the bags. `|` is Kleisli composition:
-  associative, `identity()` neutral (both property-tested).
+  iterable). A run applies a stage to each item of its inputs: the union of the bags, so a run on two lists of inputs
+  gives the outputs of both, and a run of `f | g` what a run of g gives on the outputs of a run of f (both tested). `|`
+  is Kleisli composition: associative, `identity()` neutral (both property-tested).
 - `product(f, g)` is Haskell `***`: the monoidal product (pairs every output of f with every output of g for the same
   input). Tested on both interpreters: `product(f, g) = first(f) | second(g)`, `first(f) = product(f, identity())`,
   interchange, symmetry (via `swap`) and associativity.
 - A Kleisli category is only premonoidal; it is monoidal iff the effect is commutative (Power & Robinson 1997). Runs
   promise a bag, hence `first(a) | second(b) = second(b) | first(a)` for all stages, as output bags (tested).
-- Laws equate output bags, not calls (see the user guide). Checked on the reference semantics (2026-11-01): with a `g`
-  that drops everything, `product(f, g) | product(h, k)` never calls h, `product(f | h, g | k)` does; copying,
-  `f | duplicate() = duplicate() | product(f, f)`, holds only for stages with at most one output.
+- Laws equate the output bags of stages that succeed, not calls (see the user guide): with a `g` that drops everything,
+  `product(f, g) | product(h, k)` never calls h, `product(f | h, g | k)` does, so with an h that raises only the second
+  one fails (tested on both interpreters). Five laws change the calls: interchange,
+  `product(f, g) = first(f) | second(g)`, `first(f) | second(g) = second(g) | first(f)` and the two of the next item.
+  Every other law keeps them, and with them the failures (tested). Of the five, copying and dropping have a side that
+  makes no more calls than the other one, and so have interchange and `product(f, g) = first(f) | second(g)` for stages
+  with at most one output: there the side that does not call what follows a stage without an output. That side succeeds
+  wherever the other one does (tested).
+- Two laws hold for some stages only (tested): copying, `f | duplicate() = duplicate() | product(f, f)`, for an f with
+  at most one output per input, and dropping, `product(f, g) | fst() = fst() | f`, for a g with exactly one.
+- `loop` is an iteration as of an Elgot monad, with `Left` to continue. Its four axioms are tested: fixpoint
+  (`loop(f) = f | left(loop(f)) | untag()`), naturality in the exit, codiagonal (a loop in a loop is one loop that feeds
+  back what either one does) and uniformity, for `fst()` and `untag()` as its h (`docs/decisions/law-tests.md`).
+  Dinaturality, which follows from them, is tested too: `h | loop(f | left(h)) = loop(h | f)`.
+- `gather` has three laws, as bags of lists that are compared without their order (tested): flattening undoes it,
+  `gather(f) | flatten() = f`; gathers compose, `gather(f) | gather(flatten() | g) = gather(f | g)`; and a stage p with
+  exactly one output moves into it, `p | gather(f) = gather(p | f)`. Across the other combinators (tested with stages
+  between drawn types), the list of a product is every pair of its branches' lists, that of a route the chosen branch's
+  list with its tag on every item, that of a body with a pure 1:1 function after it that function on every item, and
+  that of a gather a list in a list.
+- A route distributes over a product: `product(route(f, g), h)` is `route(product(f, h), product(g, h))` between the two
+  rearrangements of a pair of a tagged item (tested with stages between drawn types).
+- `right` has the laws of `left` on the other tag, because no pure stage mirrors a tag, and each of the two passes an
+  item of the other tag without a call. So `left(f) | right(g) = right(g) | left(f)` with the same calls, and `untag()`
+  is natural: `route(f, f) | untag() = untag() | f`. `product` and `route` of identities are `identity()`, and
+  `gather(flatten())` is, as the other half of `gather(f) | flatten() = f`. The pure stages have laws without a stage:
+  `swap()` undoes itself, a copy is the same swapped and gives its item from either element, and `untag()` takes off a
+  tag that was put on (all tested; found by the enumeration of small terms, `docs/decisions/law-enumeration.md`).
 
 **Concurrency and pools**
 
@@ -171,6 +197,9 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
 - No `Any`. Untyped third-party API: describe the used part as a small `Protocol` (`Benchmark` in
   `benchmarks/benchmark.py`).
 - No runtime type checks (the type checker's job); only value constraints types can't express.
+- A name for a simple type, an `int` or a `str` that identifies something, is a `NewType`, so that the checkers tell it
+  apart from other values of that type (`LeafNumber` and `Digest` in the tests); a type alias names a compound type
+  (`Either`, `CallEvent`).
 - Privacy by namespace (PEP 8): the private packages carry the `_` (the tools are no API: none of their packages does);
   inside them, a name another library module imports has none, a name used only in its own module (or class) keeps it,
   also if tests use it. A definition used by one other module only lives there, unless it is its module's entry point or
@@ -240,7 +269,7 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
     after `|`);
   - `M`: a chain's middle;
   - `A`, `B`: input and output of a leaf or wrapped ItemFn; `A -> B` is the left branch of a join or a route, and the
-    body of a gather or a loop (a loop's body emits `Left[A] | Right[B]`);
+    body of a gather or a loop (a loop's body emits `Either[A, B]`);
   - `C`, `D`: `C -> D` is the right branch of a join or a route;
   - `T`: a join's kept value; otherwise an element of any type;
   - `K`: the kept value of a focus, also of the stages holding one;

@@ -37,8 +37,8 @@ changes the public API, **Plan** one that gets a plan (skill `plan`) before code
   transport too), each with `__str__` giving its message;
   `diagnose(stats, *, max_utilization=0.7, max_pool_wait_share=0.3)`. Net one more public name.
 - **B15. Error policies and timeouts.** Retry with backoff on top of `loop`; "resume" with a typed error output
-  (`Left[O] | Right[E]`, then `route`: keeps the meaning); a timeout per input. The research names these with batching
-  and ordered outputs as the gaps that block the most uses (`docs/research/features.md`). **Plan**.
+  (`Either[O, E]`, then `route`: keeps the meaning); a timeout per input. The research names these with batching and
+  ordered outputs as the gaps that block the most uses (`docs/research/features.md`). **Plan**.
 - **B16. `aggregate(stage, fold)`.** A per-input fold (batching, counting, collecting) without keeping the list
   (`docs/research/grouping.md`, A3). Folds across inputs stay open: batching in front of an io stage needs the stream as
   one input (a stage making the items, run on `[None]`).
@@ -89,6 +89,29 @@ changes the public API, **Plan** one that gets a plan (skill `plan`) before code
   with the limits of the definitions (`docs/decisions/subagents.md`, Measured). No review of a change to `src/` has read
   by hunk yet: after the next one, `bin/sessions.py tokens SESSION`, expected under 0.6M weighted (the Stop hook names a
   heavier run). Also open: whether `maxTurns` of `researcher` cuts a run that stays within its budget of tool calls.
+- **B35. Injected bugs that end the suite by its timeout.** Three bugs are caught by a test run alone, but
+  `bin/mutant.py` on the whole suite reports `hung` after 240 s (2026-11-18): an input of a join registered late and a
+  step's output queue without a bound in every run, a step that yields between the check for room and its put in 2 of 5.
+  Find out whether a test without a run limit hangs or Hypothesis shrinks stalls at 5 s each, and bound it.
+- **B36. What the comparison with Algebra-Driven Design left open**, in the order of a review (2026-11-18); none is
+  decided.
+  1. A profile with thousands of examples on the inline backend, or failing leaves that fail more often: a failing run
+     is one example in 50 (`docs/decisions/generated-stages.md`, Measured).
+  2. A law as a one-way rewrite, and rewrites of generated terms as a test of the suite. A law states how the calls of
+     its sides relate (`Law.calls` in `tests/laws.py`, `docs/decisions/law-rewrites.md`), and `rewriting.rewrites` runs
+     it both ways. Open: the steps of a law in the directions its relation allows, and the check that a matched term has
+     the types and is of the kind that its variable asks for (`terms.StageKind`), which no code does for a term that was
+     not drawn for it. The test comes after that check, because a rewrite of a term that was not drawn for a law is
+     sound only with it: several steps of `rewriting.rewrites` on a generated term with laws that keep the calls, also
+     run on the thread pools. The probe's rewrites of grown terms proved no equation false and caught two injected bugs
+     about as often as the terms they came from (`docs/decisions/law-enumeration.md`, Measured), so the gain to expect
+     is a check of the rewrites, not more bugs found.
+- **B38. A package for the test libraries that know no strom.** The algebra of term rewriting is the first one
+  (`tests/rewriting.py`, `docs/decisions/rewriting-algebra.md`). It moves into a package with a separate source root, as
+  `strom_tools` has, when a second module is ready. Candidates that need a split first: the bags of `tests/items.py` and
+  the log of calls of `tests/hash_leaves.py`. Open with it: the name, because `strom.testing` is the public module of
+  the test tools for users; and whether the algebra then gets a law with sorts and the check that a law holds
+  (`docs/decisions/rewriting-algebra.md`, Rejected).
 
 ## Open questions for the user
 

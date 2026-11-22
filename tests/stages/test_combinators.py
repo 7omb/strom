@@ -3,22 +3,24 @@ reference semantics and in runs (arrows, the monoidal product `product`, ArrowCh
 
 import asyncio
 import functools
-from collections.abc import Awaitable, Callable
-from typing import NamedTuple
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal, NamedTuple, final
 
 import helpers
 import pytest
+from hash_leaves import LeafCall, recorded
 from helpers import (
     RUN_LIMIT_TIME,
-    Countdown,
     Pickling,
     Tagged,
-    at_most_three,
     bag,
     collect,
-    countdown_body,
+    collect_inline,
     countdown_from,
     double,
+    explode,
     inc,
     is_odd,
     many,
@@ -32,126 +34,43 @@ from helpers import (
     to_right,
     tracked_a,
     tracked_b,
-    with_depth,
 )
-from hypothesis import given, settings
-from strategies import INPUTS, NONEMPTY_INPUTS, stages
+from hypothesis import Phase, event, given, settings
+from hypothesis import strategies as st
+from items import SomeTypeRep, TypeRep, bag_of, some_list, some_pair, some_sum
+from laws import Law, PairOf, StageType, TypeVariable, calls_fit, instantiated
+from rewriting import Context, Var, rewrites, substituted
+from strategies import BUFFER, IN_FLIGHT, INPUTS, stages
+from term_laws import LAWS
+from term_stages import TermTypeError, built, target_of
+from terms import (
+    TERMS,
+    Chain,
+    Gather,
+    Lifted,
+    Plumbing,
+    Product,
+    Route,
+    Side,
+    Term,
+    flat,
+    parts_of,
+)
+from typed_stages import TYPES, typed_terms
 
 import strom as P
 
-
-def assoc_right(nested: tuple[tuple[int, int], int]) -> list[tuple[int, tuple[int, int]]]:
-    (a, b), c = nested
-    return [(a, (b, c))]
-
-
-def assoc_left(nested: tuple[int, tuple[int, int]]) -> list[tuple[tuple[int, int], int]]:
-    a, (b, c) = nested
-    return [((a, b), c)]
-
-
 swap_tagged: P.Stage[tuple[Tagged, int], tuple[int, Tagged]] = P.swap()
-
-
-def to_left(item: int) -> list[P.Left[int]]:
-    return [P.Left(item)]
-
-
-def on_left(fn: Callable[[int], list[int]], item: Tagged) -> list[Tagged]:
-    """fn on `Left` items in one plain function (not lifted by `left`); `Right` items pass."""
-    match item:
-        case P.Left(value):
-            return [P.Left(out) for out in fn(value)]
-        case P.Right():
-            return [item]
-
-
-def on_right(fn: Callable[[int], list[int]], item: Tagged) -> list[Tagged]:
-    """Mirror image of `on_left`."""
-    match item:
-        case P.Left():
-            return [item]
-        case P.Right(value):
-            return [P.Right(out) for out in fn(value)]
-
-
-type NestedSum = P.Left[Tagged] | P.Right[int]
-
-
-def nested_sums(items: list[int]) -> list[NestedSum]:
-    """Each item in one of the three positions of a nested sum, by its remainder modulo 3."""
-
-    def nested(item: int) -> NestedSum:
-        match item % 3:
-            case 0:
-                return P.Left(P.Left(item))
-            case 1:
-                return P.Left(P.Right(item))
-            case _:
-                return P.Right(item)
-
-    return [nested(item) for item in items]
-
-
-def assoc_sum(item: NestedSum) -> list[P.Left[int] | P.Right[Tagged]]:
-    """Left(Left(a)) -> Left(a), Left(Right(b)) -> Right(Left(b)), Right(c) -> Right(Right(c))."""
-    match item:  # type: ignore[exhaustive-match]  # pyright: ignore[reportMatchNotExhaustive]
-        case P.Left(P.Left(a)):
-            return [P.Left(a)]
-        case P.Left(P.Right(b)):
-            return [P.Right(P.Left(b))]
-        case P.Right(c):
-            return [P.Right(P.Right(c))]
-    raise AssertionError(item)  # unreachable: none of mypy, pyright and ty narrows nested class patterns
-
-
-def dist_sum(pair: tuple[Tagged, int]) -> list[P.Left[tuple[int, int]] | P.Right[tuple[int, int]]]:
-    """(Left(a), x) -> Left((a, x)), (Right(c), x) -> Right((c, x))."""
-    match pair[0]:
-        case P.Left(a):
-            return [P.Left((a, pair[1]))]
-        case P.Right(c):
-            return [P.Right((c, pair[1]))]
-
-
-def undist_sum(item: P.Left[tuple[int, int]] | P.Right[tuple[int, int]]) -> list[tuple[Tagged, int]]:
-    """Inverse of `dist_sum`."""
-    match item:
-        case P.Left((a, x)):
-            return [(P.Left(a), x)]
-        case P.Right((c, x)):
-            return [(P.Right(c), x)]
 
 
 def sorted_list(items: list[int]) -> list[list[int]]:
     return [sorted(items)]
 
 
-def singleton(item: int) -> list[list[int]]:
-    return [[item]]
-
-
-def paths(path: str) -> list[P.Left[str] | P.Right[str]]:
+def paths(path: str) -> list[P.Either[str, str]]:
     """Emits the path and feeds back its two extensions up to length 2: a tree, iterated."""
-    extensions: list[P.Left[str] | P.Right[str]] = [P.Left(path + "a"), P.Left(path + "b")] if len(path) < 2 else []
+    extensions: list[P.Either[str, str]] = [P.Left(path + "a"), P.Left(path + "b")] if len(path) < 2 else []
     return [P.Right(path), *extensions]
-
-
-first_of_countdown: P.Stage[tuple[Countdown, int], Countdown] = P.fst()
-swap_countdown: P.Stage[tuple[Countdown, int], tuple[int, Countdown]] = P.swap()
-
-
-ARROWS: list[tuple[P.Stage[int, int], Callable[[int], list[int]]]] = [
-    (P.stage(inc), inc),
-    (P.io_stage(double, concurrency=2), double),
-    (P.cpu_stage(neg, concurrency=2), neg),
-]
-"""A 1:1 function as a stage in each placement, with the function itself (`arr fn` in the arrow laws)."""
-
-
-def on_first(fn: Callable[[int], list[int]], pair: tuple[int, int]) -> list[tuple[int, int]]:
-    """fn on the first element of `pair` in one plain function (not lifted by `first`)."""
-    return [(out, pair[1]) for out in fn(pair[0])]
 
 
 # ------------------------------------------------------- semantics with expected values
@@ -192,6 +111,20 @@ def test_reordering_lifted_stages_keeps_the_outputs_not_the_calls() -> None:
     g_then_f = collect(g | f, pairs)
     assert (helpers.TRACK.num_calls["a"], helpers.TRACK.num_calls["b"]) == (2, 2)  # g once per input
     assert bag(f_then_g) == bag(g_then_f)
+
+
+@pytest.mark.parametrize("interpret", [meaning, collect])
+def test_interchange_keeps_the_outputs_not_the_failures(
+    interpret: Callable[[P.Stage[tuple[int, int], tuple[int, int]], list[tuple[int, int]]], list[tuple[int, int]]],
+) -> None:
+    """Laws of stages equate the outputs of stages that succeed: the side that makes a call which the other
+    side leaves out may fail alone."""
+    dropping, failing = P.where(is_odd), P.stage(explode)
+    one_after_another = P.product(P.stage(inc), dropping) | P.product(failing, P.stage(inc))
+    in_the_branches = P.product(P.stage(inc) | failing, dropping | P.stage(inc))
+    assert interpret(one_after_another, [(1, 2)]) == []  # no pair reaches `failing`
+    with pytest.raises(P.RunFailed):
+        interpret(in_the_branches, [(1, 2)])
 
 
 def test_route_sends_each_input_to_one_branch() -> None:
@@ -262,273 +195,370 @@ def test_nested_product_first_and_second() -> None:
     assert collect(stage, [(("x", ((1, 2), 3)), "y")]) == [(("x", ((-1, 3), 6)), "y")]
 
 
-# ------------------------------------------------------------------- laws, with Hypothesis
-class LawSides(NamedTuple):
-    """Both sides of a law, applied to the same inputs: their meanings and their outputs in a run, as
-    functions, so that the type of the inputs, different from law to law, stays inside (`law_sides`)."""
-
-    meanings: Callable[[], tuple[list[object], list[object]]]
-    runs: Callable[[P.Pools], Awaitable[tuple[list[object], list[object]]]]
-
-
-def law_sides[I](inputs: list[I], left: P.Stage[I, object], right: P.Stage[I, object]) -> LawSides:
-    async def runs(pools: P.Pools) -> tuple[list[object], list[object]]:
-        return await outputs_of(left, inputs, pools), await outputs_of(right, inputs, pools)
-
-    return LawSides(lambda: (meaning(left, inputs), meaning(right, inputs)), runs)
-
-
-def check_meanings(sides: LawSides) -> None:
-    left, right = sides.meanings()
-    assert bag(left) == bag(right)
-
-
-def check_runs(sides: LawSides, without_shared_memory: bool = False) -> None:
-    """Runs both sides in an event loop of their own (the Hypothesis tests are sync), within `RUN_LIMIT_TIME`;
-    without shared memory on `PicklingBackend`s, then no worker may keep an iterator."""
-    cpu, io = Pickling(), Pickling()
-
-    async def run() -> tuple[list[object], list[object]]:
-        opened = (
-            P.Pools.open_on(cpu=cpu, io=io)
-            if without_shared_memory
-            else P.Pools.open(cpu_workers=2, io_workers=8, cpu_backend="thread")
-        )
-        async with asyncio.timeout(RUN_LIMIT_TIME), opened as pools:
-            return await sides.runs(pools)
-
-    left, right = asyncio.run(run())
-    assert bag(left) == bag(right) == bag(sides.meanings()[0])
-    assert cpu.num_registered() == io.num_registered() == 0
-
-
-def pairs_of(items: list[int]) -> list[tuple[int, int]]:
-    return [(i, -i) for i in items]
-
-
-def nested_pairs_of(items: list[int]) -> list[tuple[tuple[int, int], int]]:
-    return [((i, -i), 2 * i) for i in items]
-
-
-def tagged_by_parity(item: int) -> Tagged:
-    """What `tag_by(is_odd)` emits for `item`."""
-    return P.Left(item) if is_odd(item) else P.Right(item)
-
-
+# ------------------------------------------------------------------- the order of a chain
 @given(stages(), stages(), stages(), INPUTS)
-def test_composition_laws(a: P.Stage[int, int], b: P.Stage[int, int], c: P.Stage[int, int], items: list[int]) -> None:
-    assert meaning((a | b) | c, items) == meaning(a | (b | c), items)  # associativity
+def test_a_chain_keeps_the_order_of_the_reference_semantics(
+    a: P.Stage[int, int], b: P.Stage[int, int], c: P.Stage[int, int], items: list[int]
+) -> None:
+    """Either nesting of a chain and `identity()` on either side give the same outputs in the same order; the
+    laws below compare bags."""
+    assert meaning((a | b) | c, items) == meaning(a | (b | c), items)
     same: P.Stage[int, int] = P.identity()
     assert meaning(same | a, items) == meaning(a, items) == meaning(a | same, items)
-    pairs = pairs_of(items)
-    first_a_b: P.Stage[tuple[int, int], tuple[int, int]] = P.first(a | b)
-    first_a: P.Stage[tuple[int, int], tuple[int, int]] = P.first(a)
-    second_a_b: P.Stage[tuple[int, int], tuple[int, int]] = P.second(a | b)
-    second_a: P.Stage[tuple[int, int], tuple[int, int]] = P.second(a)
-    assert bag(meaning(first_a_b, pairs)) == bag(meaning(first_a | P.first(b), pairs))
-    assert bag(meaning(second_a_b, pairs)) == bag(meaning(second_a | P.second(b), pairs))
 
 
-def product_law_sides(
-    f: P.Stage[int, int], g: P.Stage[int, int], h: P.Stage[int, int], items: list[int]
-) -> dict[str, LawSides]:
-    """Both sides of each law of `product` as the monoidal product (a bifunctor, symmetric and
-    associative) of the category of stages, applied to the same inputs, by law."""
-    pairs, nested = pairs_of(items), nested_pairs_of(items)
-    swapped: P.Stage[tuple[int, int], tuple[int, int]] = P.swap()
-    to_right: P.Stage[tuple[tuple[int, int], int], tuple[int, tuple[int, int]]] = P.stage(assoc_right)
-    to_left: P.Stage[tuple[int, tuple[int, int]], tuple[tuple[int, int], int]] = P.stage(assoc_left)
-    first_f: P.Stage[tuple[int, int], tuple[int, int]] = P.first(f)
-    with_identity: P.Stage[tuple[int, int], tuple[int, int]] = P.product(f, P.identity())
-    return {
-        "product_is_first_then_second": law_sides(pairs, P.product(f, g), first_f | P.second(g)),
-        "first_is_product_with_identity": law_sides(pairs, first_f, with_identity),
-        "interchange": law_sides(pairs, P.product(f, g) | P.product(g, h), P.product(f | g, g | h)),
-        "symmetry": law_sides(pairs, swapped | P.product(f, g) | swapped, P.product(g, f)),
-        "associativity": law_sides(
-            nested, P.product(P.product(f, g), h), to_right | P.product(f, P.product(g, h)) | to_left
-        ),
-    }
+# ------------------------------------------------------------------- what a stage did on its inputs
+type Interpreter = Literal["reference", "inline run", "run without shared memory"]
+INTERPRETERS: list[Interpreter] = ["reference", "inline run"]
+"""The two that every law is tested on; the laws of `product` run without shared memory too."""
 
 
-PRODUCT_LAWS = list(product_law_sides(P.identity(), P.identity(), P.identity(), []))
+class Observed(NamedTuple):
+    """What a stage did on its inputs: the bag of its outputs, or None where it failed, and the calls of the
+    generated leaves by leaf and input."""
+
+    outputs: Counter[str] | None
+    calls: Counter[LeafCall]
 
 
-@pytest.mark.parametrize("law", PRODUCT_LAWS)
-@given(stages(), stages(), stages(), INPUTS)
-def test_product_laws(
-    law: str, f: P.Stage[int, int], g: P.Stage[int, int], h: P.Stage[int, int], items: list[int]
+def collect_without_shared_memory[I](stage: P.Stage[I, object], inputs: list[I]) -> list[object]:
+    """The outputs of a run in an event loop of its own (the Hypothesis tests are sync), within
+    `RUN_LIMIT_TIME`, on `PicklingBackend`s; no worker keeps an iterator."""
+    cpu, io = Pickling(), Pickling()
+
+    async def run() -> list[object]:
+        async with asyncio.timeout(RUN_LIMIT_TIME), P.Pools.open_on(cpu=cpu, io=io) as pools:
+            return await outputs_of(stage, inputs, pools)
+
+    outputs = asyncio.run(run())
+    assert cpu.num_registered() == io.num_registered() == 0
+    return outputs
+
+
+def outputs_on[I](interpreter: Interpreter, stage: P.Stage[I, object], inputs: list[I]) -> list[object]:
+    match interpreter:
+        case "reference":
+            return [*meaning(stage, inputs)]
+        case "inline run":
+            return [*collect_inline(stage, inputs)]
+        case "run without shared memory":
+            return collect_without_shared_memory(stage, inputs)
+
+
+def observed_of[I](interpreter: Interpreter, stage: P.Stage[I, object], inputs: list[I]) -> Observed:
+    with recorded() as calls:
+        try:
+            outputs = bag_of(outputs_on(interpreter, stage, inputs))
+        except ExceptionGroup:
+            return Observed(None, calls.counts)
+    return Observed(outputs, calls.counts)
+
+
+SEEDS = st.lists(st.integers(0, 2**32 - 1), min_size=4, max_size=12)
+"""The seeds of the inputs of a term: an item of its source type for each (`TypeRep.inhabitant`). At least four,
+because a loop in a loop exits for one item in four, and with one to six inputs half of its examples had no
+output (2026-11-21)."""
+
+
+@final
+@dataclass(frozen=True)
+class Instance:
+    """A law with types in place of its parameters and a term in place of each variable: its two sides, and
+    the type of their inputs."""
+
+    source: SomeTypeRep
+    lhs: Term
+    rhs: Term
+
+
+@st.composite
+def instances_of(draw: st.DrawFn, law: Law, failing: str | None = None) -> Instance:
+    """`failing`: the variable whose stage fails (`typed_terms`)."""
+    types = {name: draw(st.sampled_from(TYPES)) for name in sorted(law.parameters)}
+    substitution: dict[str, Term] = {}
+    for name, variable in law.variables.items():
+        source, target = instantiated(variable.source, types), instantiated(variable.target, types)
+        substitution[name] = draw(
+            typed_terms(source, target, max_outputs=variable.max_outputs, kind=variable.kind, failing=name == failing)
+        )
+    return Instance(
+        instantiated(law.source, types),
+        substituted(TERMS, law.lhs, substitution),
+        substituted(TERMS, law.rhs, substitution),
+    )
+
+
+@final
+@dataclass(frozen=True)
+class TypedContext:
+    """A term with a place for another term: `put` gives the whole, which takes items of `source`."""
+
+    source: SomeTypeRep
+    put: Context[Term]
+
+
+def _around(outer: Context[Term], inner: Context[Term]) -> Context[Term]:
+    return lambda new: outer(inner(new))
+
+
+type ContextKind = Literal["in front", "behind", "first", "second", "product", "left", "right", "route", "gather"]
+CONTEXTS: list[ContextKind] = ["in front", "behind", "first", "second", "product", "left", "right", "route", "gather"]
+
+
+def _around_a_term(
+    draw: st.DrawFn, source: SomeTypeRep, target: SomeTypeRep
+) -> tuple[SomeTypeRep, SomeTypeRep, Context[Term]]:
+    """One drawn layer around a term from `source` to `target`: the types of the whole, and how to put the term
+    into it."""
+    other = draw(st.sampled_from(TYPES))
+    match draw(st.sampled_from(CONTEXTS)):
+        case "in front":
+            return other, target, _putting_behind(draw(typed_terms(other, source, depth=0)))
+        case "behind":
+            return source, other, _putting_in_front_of(draw(typed_terms(target, other, depth=0)))
+        case "first":
+            return some_pair(source, other), some_pair(target, other), _lifting("first")
+        case "second":
+            return some_pair(other, source), some_pair(other, target), _lifting("second")
+        case "product":
+            beside = _putting_beside(draw(typed_terms(other, other, depth=0)), draw(BUFFER))
+            return some_pair(source, other), some_pair(target, other), beside
+        case "left":
+            return some_sum(source, other), some_sum(target, other), _lifting("left")
+        case "right":
+            return some_sum(other, source), some_sum(other, target), _lifting("right")
+        case "route":
+            on_right = _putting_on_the_other_tag_of(draw(typed_terms(other, other, depth=0)), draw(BUFFER))
+            return some_sum(other, source), some_sum(other, target), on_right
+        case "gather":
+            return source, some_list(target), _gathering(draw(IN_FLIGHT), draw(BUFFER))
+
+
+@st.composite
+def contexts_of(draw: st.DrawFn, source: SomeTypeRep, target: SomeTypeRep) -> TypedContext:
+    """A context for a term from `source` to `target`, up to two deep: a leaf in front or behind, a lifting,
+    a `product` or a `route` with a leaf as its other branch, or a `gather`."""
+    put: Context[Term] = _itself
+    for _ in range(draw(st.integers(0, 2))):
+        source, target, wrap = _around_a_term(draw, source, target)
+        put = _around(wrap, put)
+    return TypedContext(source, put)
+
+
+def _itself(new: Term) -> Term:
+    return new
+
+
+def _lifting(side: Side) -> Context[Term]:
+    return lambda new: Lifted(side, new)
+
+
+def _putting_behind(head: Term) -> Context[Term]:
+    return lambda new: Chain((head, new))
+
+
+def _putting_in_front_of(tail: Term) -> Context[Term]:
+    return lambda new: Chain((new, tail))
+
+
+def _putting_beside(other: Term, buffer_size: int) -> Context[Term]:
+    return lambda new: Product(new, other, buffer_size)
+
+
+def _putting_on_the_other_tag_of(other: Term, buffer_size: int) -> Context[Term]:
+    return lambda new: Route(other, new, buffer_size)
+
+
+def _gathering(concurrency: int, buffer_size: int) -> Context[Term]:
+    return lambda new: Gather(new, concurrency, buffer_size)
+
+
+class ObservedTerm(NamedTuple):
+    """What the stage of a term did on its inputs: the type of its outputs, and its `Observed`."""
+
+    target: SomeTypeRep
+    observed: Observed
+
+
+def observed_of_term(interpreter: Interpreter, term: Term, source: SomeTypeRep, seeds: list[int]) -> ObservedTerm:
+    def from_source[S](item_type: TypeRep[S]) -> ObservedTerm:
+        inputs = [item_type.inhabitant(seed) for seed in seeds]
+
+        def of_stage[T](target: TypeRep[T], stage: P.Stage[S, T]) -> ObservedTerm:
+            return ObservedTerm(target, observed_of(interpreter, stage, inputs))
+
+        return built(term, item_type).opened_by(of_stage)
+
+    return source.opened_by(from_source)
+
+
+class Sides(NamedTuple):
+    """An instance of a law in a drawn context: its two sides as terms, the type of their inputs and the seeds
+    of the inputs."""
+
+    before: Term
+    after: Term
+    source: SomeTypeRep
+    seeds: list[int]
+
+    def observed(self, interpreter: Interpreter, term: Term) -> ObservedTerm:
+        return observed_of_term(interpreter, term, self.source, self.seeds)
+
+
+@st.composite
+def sides_of(draw: st.DrawFn, law: Law, failing: str | None = None) -> Sides:
+    """`failing`: as that of `instances_of`."""
+    instance = draw(instances_of(law, failing))
+    context = draw(contexts_of(instance.source, target_of(instance.lhs, instance.source)))
+    return Sides(context.put(instance.lhs), context.put(instance.rhs), context.source, draw(SEEDS))
+
+
+def check_term_law(law: Law, interpreter: Interpreter, data: st.DataObject) -> None:
+    """An instance of `law` in a drawn context: its two sides have one type and one bag of outputs, their calls
+    relate as the law says, and matching finds the step from one to the other; none where the two sides have one
+    flat form, as those of a law of the chain have."""
+    sides = data.draw(sides_of(law))
+    before, after = sides.before, sides.after
+    one, other = sides.observed(interpreter, before), sides.observed(interpreter, after)
+    event(f"outputs: {'some' if one.observed.outputs else 'none'}")
+    assert one.target == other.target
+    assert one.observed.outputs is not None
+    assert one.observed.outputs == other.observed.outputs
+    assert calls_fit(law.calls, one.observed.calls, other.observed.calls)
+    assert flat(after) in [flat(before), *rewrites(TERMS, law, before)]
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+@pytest.mark.parametrize("law", LAWS, ids=lambda law: law.name)
+@given(st.data())
+def test_term_laws_hold_in_every_context(law: Law, interpreter: Interpreter, data: st.DataObject) -> None:
+    check_term_law(law, interpreter, data)
+
+
+def parametrized_by_law_and_variable(laws: list[Law]) -> pytest.MarkDecorator:
+    """Parametrises a test by `law` and `variable`: each of the laws with each of its variables."""
+    cases = [(law, variable) for law in laws for variable in law.variables]
+    return pytest.mark.parametrize(
+        ("law", "variable"), cases, ids=[f"{law.name}-{variable}" for law, variable in cases]
+    )
+
+
+LAWS_THAT_KEEP_THE_FAILURES = [law for law in LAWS if law.calls == "same"]
+"""A law that keeps the calls keeps the failures too, which is what lets it serve as a rewrite
+(`docs/decisions/law-rewrites.md`): the side that fails makes a call that the other side makes too."""
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+@parametrized_by_law_and_variable(LAWS_THAT_KEEP_THE_FAILURES)
+@given(st.data())
+def test_term_laws_that_keep_the_calls_keep_the_failures(
+    law: Law, variable: str, interpreter: Interpreter, data: st.DataObject
 ) -> None:
-    check_meanings(product_law_sides(f, g, h, items)[law])
+    """With a stage that fails in place of `variable`: both sides fail or neither does, and then they agree."""
+    sides = data.draw(sides_of(law, failing=variable))
+    one, other = sides.observed(interpreter, sides.before), sides.observed(interpreter, sides.after)
+    event(f"run: {'failed' if one.observed.outputs is None else 'succeeded'}")
+    assert (one.observed.outputs is None) == (other.observed.outputs is None)
+    if one.observed.outputs is not None:
+        assert one.observed == other.observed
 
 
-@pytest.mark.parametrize("law", PRODUCT_LAWS)
-@given(stages(), stages(), stages(), NONEMPTY_INPUTS)
-def test_runs_satisfy_product_laws(
-    law: str, f: P.Stage[int, int], g: P.Stage[int, int], h: P.Stage[int, int], items: list[int]
+LAWS_THAT_SAVE_CALLS = [law for law in LAWS if law.calls in ("no more on the left", "no more on the right")]
+
+
+@pytest.mark.parametrize("interpreter", INTERPRETERS)
+@parametrized_by_law_and_variable(LAWS_THAT_SAVE_CALLS)
+@given(st.data())
+def test_the_side_with_no_more_calls_succeeds_where_the_other_one_does(
+    law: Law, variable: str, interpreter: Interpreter, data: st.DataObject
 ) -> None:
-    check_runs(product_law_sides(f, g, h, items)[law])
+    """With a stage that fails in place of `variable`: where the side with more calls succeeds, the other side
+    gives the same outputs with no more calls. It may succeed alone, because a call that it leaves out can fail:
+    that is what lets it replace the other side, and not the other way round (`docs/decisions/law-rewrites.md`)."""
+    sides = data.draw(sides_of(law, failing=variable))
+    lhs, rhs = sides.observed(interpreter, sides.before).observed, sides.observed(interpreter, sides.after).observed
+    fewer, more = (lhs, rhs) if law.calls == "no more on the left" else (rhs, lhs)
+    if more.outputs is None:
+        event(f"the side with more calls failed: {'with the other one' if fewer.outputs is None else 'alone'}")
+    else:
+        event("the side with more calls succeeded")
+        assert fewer.outputs == more.outputs
+        assert fewer.calls <= more.calls
 
 
-@pytest.mark.parametrize("law", PRODUCT_LAWS)
+def _has_a_product(term: Term) -> bool:
+    return isinstance(term, Product) or any(map(_has_a_product, parts_of(term)))
+
+
+LAWS_OF_PRODUCT = [law for law in LAWS if _has_a_product(law.lhs) or _has_a_product(law.rhs)]
+
+
+@pytest.mark.parametrize("law", LAWS_OF_PRODUCT, ids=lambda law: law.name)
 @settings(max_examples=15)
-@given(stages(), stages(), stages(), NONEMPTY_INPUTS)
-def test_runs_without_shared_memory_satisfy_product_laws(
-    law: str, f: P.Stage[int, int], g: P.Stage[int, int], h: P.Stage[int, int], items: list[int]
-) -> None:
-    check_runs(product_law_sides(f, g, h, items)[law], without_shared_memory=True)
+@given(st.data())
+def test_runs_without_shared_memory_satisfy_the_laws_of_product(law: Law, data: st.DataObject) -> None:
+    """Both sides give the outputs of the reference semantics in a run on backends that pickle, and no worker
+    keeps an iterator: no other test runs a join there."""
+    sides = data.draw(sides_of(law))
+    one = sides.observed("run without shared memory", sides.before)
+    other = sides.observed("run without shared memory", sides.after)
+    assert one.observed.outputs is not None
+    assert one.observed.outputs == other.observed.outputs == sides.observed("reference", sides.before).observed.outputs
 
 
-@given(stages(), stages(), INPUTS)
-def test_first_and_second_commute(a: P.Stage[int, int], b: P.Stage[int, int], items: list[int]) -> None:
-    """Runs promise a bag, so lifted stages on different elements can be reordered: the outputs stay the
-    same, the calls do not (`test_reordering_lifted_stages_keeps_the_outputs_not_the_calls`)."""
-    first_a: P.Stage[tuple[int, int], tuple[int, int]] = P.first(a)
-    second_b: P.Stage[tuple[int, int], tuple[int, int]] = P.second(b)
-    check_meanings(law_sides(pairs_of(items), first_a | second_b, second_b | first_a))
+# What `check_term_law` must reject: the checkers do not see a law that is data.
+_A, _B, _C, _X = (TypeVariable(name) for name in "ABCX")
+_F, _G = Var("f"), Var("g")
+_DUPLICATE = Plumbing("duplicate")
+_FEW = 3  # the outputs of a stage that stands twice in a row
 
 
-def arrow_law_sides(f: P.Stage[int, int], items: list[int]) -> dict[str, LawSides]:
-    """Both sides of the arrow laws of `first` (Hughes 2000) that compare lifted with unlifted or singly
-    lifted stages, applied to the same inputs, by law."""
-    pairs, nested = pairs_of(items), nested_pairs_of(items)
-    lifted: P.Stage[tuple[int, int], tuple[int, int]] = P.first(f)
-    lifted_twice: P.Stage[tuple[tuple[int, int], int], tuple[tuple[int, int], int]] = P.first(P.first(f))
-    lifted_nested: P.Stage[tuple[int, tuple[int, int]], tuple[int, tuple[int, int]]] = P.first(f)
-    to_first: P.Stage[tuple[int, int], int] = P.fst()
-    to_right: P.Stage[tuple[tuple[int, int], int], tuple[int, tuple[int, int]]] = P.stage(assoc_right)
-    arrows: list[tuple[str, P.Stage[tuple[int, int], tuple[int, int]], P.Stage[tuple[int, int], tuple[int, int]]]] = [
-        (arrow.name, P.first(arrow), P.stage(functools.partial(on_first, fn))) for arrow, fn in ARROWS
-    ]
-    return {
-        "first_then_fst": law_sides(pairs, lifted | to_first, to_first | f),  # first f >>> arr fst = arr fst >>> f
-        # first (first f) >>> arr assoc = arr assoc >>> first f
-        "first_first_then_assoc": law_sides(nested, lifted_twice | to_right, to_right | lifted_nested),
-        **{
-            f"first_arr_{name}": law_sides(pairs, left, right) for name, left, right in arrows
-        },  # first (arr f) = arr (first f)
-    }
+def _first(inner: Term) -> Term:
+    return Lifted("first", inner)
 
 
-ARROW_LAWS = list(arrow_law_sides(P.identity(), []))
+WRONG_TERM_LAWS = [
+    Law(  # the two sides make other calls: a chain calls its tail once per output of its head
+        name="the_calls_of_first_then_second",
+        variables={"f": StageType(source=_A, target=_B), "g": StageType(source=_C, target=_X)},
+        source=PairOf(_A, _C),
+        lhs=Chain((_first(_F), Lifted("second", _G))),
+        rhs=Product(_F, _G),
+        calls="same",
+    ),
+    Law(  # the right side lacks the `swap` behind it
+        name="the_types_of_swap_then_first",
+        variables={"f": StageType(source=_A, target=_B)},
+        source=PairOf(_X, _A),
+        lhs=Chain((Plumbing("swap"), _first(_F))),
+        rhs=Lifted("second", _F),
+        calls="same",
+    ),
+    Law(
+        name="the_outputs_of_a_stage_twice",
+        variables={"f": StageType(source=_A, target=_A, max_outputs=_FEW)},
+        source=_A,
+        lhs=Chain((_F, _F)),
+        rhs=_F,
+        calls="unrelated",
+    ),
+    Law(  # the copy law with the wrong side of no more calls: the product calls f twice
+        name="the_side_of_no_more_calls_of_a_copy",
+        variables={"f": StageType(source=_A, target=_B, kind="at most one output")},
+        source=_A,
+        lhs=Chain((_F, _DUPLICATE)),
+        rhs=Chain((_DUPLICATE, Product(_F, _F))),
+        calls="no more on the right",
+    ),
+]
 
 
-@pytest.mark.parametrize("law", ARROW_LAWS)
-@given(stages(), INPUTS)
-def test_arrow_laws(law: str, f: P.Stage[int, int], items: list[int]) -> None:
-    check_meanings(arrow_law_sides(f, items)[law])
+@pytest.mark.parametrize("law", WRONG_TERM_LAWS, ids=lambda law: law.name)
+def test_the_check_of_a_term_law_rejects_a_wrong_law(law: Law) -> None:
+    @settings(max_examples=200, database=None, phases=[Phase.generate], report_multiple_bugs=False)
+    @given(st.data())
+    def check(data: st.DataObject) -> None:
+        check_term_law(law, "reference", data)
 
-
-@pytest.mark.parametrize("law", ARROW_LAWS)
-@given(stages(), NONEMPTY_INPUTS)
-def test_runs_satisfy_arrow_laws(law: str, f: P.Stage[int, int], items: list[int]) -> None:
-    check_runs(arrow_law_sides(f, items)[law])
-
-
-def choice_law_sides(f: P.Stage[int, int], g: P.Stage[int, int], items: list[int]) -> dict[str, LawSides]:
-    """Both sides of the ArrowChoice laws of `left` (Hughes 2000), the definition of `route` by `left` and
-    `right`, and the distributivity that lifting a route uses, applied to the same inputs, by law."""
-    tagged = [tagged_by_parity(item) for item in items]
-    nested = nested_sums(items)
-    pairs = [(tagged_by_parity(item), -item) for item in items]
-    left_f: P.Stage[Tagged, Tagged] = P.left(f)
-    left_g: P.Stage[Tagged, Tagged] = P.left(g)
-    left_f_g: P.Stage[Tagged, Tagged] = P.left(f | g)
-    left_left_f: P.Stage[NestedSum, P.Left[Tagged] | P.Right[int]] = P.left(P.left(f))
-    left_f_nested: P.Stage[P.Left[int] | P.Right[Tagged], P.Left[int] | P.Right[Tagged]] = P.left(f)
-    right_g: P.Stage[Tagged, Tagged] = P.right(g)
-    lifted_route: P.Stage[tuple[Tagged, int], tuple[Tagged, int]] = P.first(P.route(f, g))
-    first_f: P.Stage[tuple[int, int], tuple[int, int]] = P.first(f)
-    first_g: P.Stage[tuple[int, int], tuple[int, int]] = P.first(g)
-    arrows: list[tuple[str, P.Stage[Tagged, Tagged], P.Stage[Tagged, Tagged]]] = [
-        (arrow.name, P.left(arrow), P.stage(functools.partial(on_left, fn))) for arrow, fn in ARROWS
-    ]
-    right_arr: P.Stage[Tagged, Tagged] = P.stage(functools.partial(on_right, inc))  # arr (id +++ g)
-    return {
-        **{
-            f"left_arr_{name}": law_sides(tagged, left, right) for name, left, right in arrows
-        },  # left (arr f) = arr (left f)
-        "left_of_chain": law_sides(tagged, left_f_g, left_f | left_g),  # left (f >>> g) = left f >>> left g
-        # f >>> arr Left = arr Left >>> left f
-        "to_left_then_left": law_sides(items, f | P.stage(to_left), P.stage(to_left) | left_f),
-        "left_commutes_with_right_arr": law_sides(tagged, left_f | right_arr, right_arr | left_f),
-        # left (left f) >>> arr assocsum = arr assocsum >>> left f
-        "left_left_then_assoc_sum": law_sides(
-            nested, left_left_f | P.stage(assoc_sum), P.stage(assoc_sum) | left_f_nested
-        ),
-        "route_is_left_then_right": law_sides(tagged, P.route(f, g), left_f | right_g),  # f +++ g = left f >>> right g
-        "lifted_route_distributes": law_sides(
-            pairs, lifted_route, P.stage(dist_sum) | P.route(first_f, first_g) | P.stage(undist_sum)
-        ),
-    }
-
-
-CHOICE_LAWS = list(choice_law_sides(P.identity(), P.identity(), []))
-
-
-@pytest.mark.parametrize("law", CHOICE_LAWS)
-@given(stages(), stages(), INPUTS)
-def test_choice_laws(law: str, f: P.Stage[int, int], g: P.Stage[int, int], items: list[int]) -> None:
-    check_meanings(choice_law_sides(f, g, items)[law])
-
-
-@pytest.mark.parametrize("law", CHOICE_LAWS)
-@given(stages(), stages(), NONEMPTY_INPUTS)
-def test_runs_satisfy_choice_laws(law: str, f: P.Stage[int, int], g: P.Stage[int, int], items: list[int]) -> None:
-    check_runs(choice_law_sides(f, g, items)[law])
-
-
-def gather_and_loop_law_sides(f: P.Stage[int, int], items: list[int]) -> dict[str, LawSides]:
-    """Both sides of laws of `gather` and `loop`, with lifted ones and ones in a `product` branch,
-    applied to the same inputs, by law."""
-    pairs = pairs_of(items)
-    countdowns = [countdown for i in items for countdown in with_depth(i)]
-    countdown_pairs = [(countdown, -i) for i in items for countdown in with_depth(i)]
-    flattened: P.Stage[list[int], int] = P.flatten()
-    lifted_gather: P.Stage[tuple[int, int], tuple[list[int], int]] = P.first(P.gather(f))
-    gather_in_branch: P.Stage[tuple[int, int], tuple[list[int], int]] = P.product(P.gather(f), P.identity())
-    mirrored_gather: P.Stage[tuple[int, int], tuple[int, list[int]]] = P.second(P.gather(f))
-    body = countdown_body(f)
-    looped: P.Stage[Countdown, int] = P.loop(body)
-    h = P.stage(at_most_three)  # fixed: a generated stage after the loop would fan out f's outputs again
-    mapped_exits: P.Stage[P.Left[Countdown] | P.Right[int], P.Left[Countdown] | P.Right[int]] = P.right(h)
-    unfolded: P.Stage[Countdown, int] = body | P.left(looped) | P.untag()
-    lifted_loop: P.Stage[tuple[Countdown, int], tuple[int, int]] = P.first(looped)
-    loop_in_branch: P.Stage[tuple[Countdown, int], tuple[int, int]] = P.product(looped, P.identity())
-    mirrored_loop: P.Stage[tuple[int, Countdown], tuple[int, int]] = P.second(looped)
-    exits_at_once: P.Stage[int, int] = P.loop(f | P.stage(to_right))
-    first_f: P.Stage[tuple[int, int], tuple[int, int]] = P.first(f)
-    second_f: P.Stage[tuple[int, int], tuple[int, int]] = P.second(f)
-    return {
-        "flattening_undoes_gather": law_sides(items, P.gather(f) | flattened, f),
-        # ...per input (kept x)
-        "flattening_undoes_lifted_gather": law_sides(pairs, lifted_gather | P.first(flattened), first_f),
-        "flattening_undoes_gather_in_branch": law_sides(pairs, gather_in_branch | P.first(flattened), first_f),
-        "flattening_undoes_mirrored_gather": law_sides(pairs, mirrored_gather | P.second(flattened), second_f),
-        "gather_of_one_to_one_stage": law_sides(items, P.gather(P.stage(inc)), P.stage(inc) | P.stage(singleton)),
-        "loop_without_feedback": law_sides(items, exits_at_once, f),
-        "loop_unfolds": law_sides(countdowns, looped, unfolded),  # loop f = f >>> left (loop f)
-        "loop_is_natural_in_the_exit": law_sides(countdowns, looped | h, P.loop(body | mapped_exits)),
-        "lifted_loop_then_fst": law_sides(
-            countdown_pairs, lifted_loop | P.fst(), first_of_countdown | looped
-        ),  # first f >>> arr fst = arr fst >>> f
-        "lifted_loop_is_loop_in_branch": law_sides(countdown_pairs, lifted_loop, loop_in_branch),
-        "mirrored_loop_is_swapped_lifted_loop": law_sides(
-            countdown_pairs, lifted_loop, swap_countdown | mirrored_loop | P.swap()
-        ),
-    }
-
-
-GATHER_AND_LOOP_LAWS = list(gather_and_loop_law_sides(P.identity(), []))
-
-
-@pytest.mark.parametrize("law", GATHER_AND_LOOP_LAWS)
-@given(stages(), INPUTS)
-def test_gather_and_loop_laws(law: str, f: P.Stage[int, int], items: list[int]) -> None:
-    check_meanings(gather_and_loop_law_sides(f, items)[law])
-
-
-@pytest.mark.parametrize("law", GATHER_AND_LOOP_LAWS)
-@given(stages(), NONEMPTY_INPUTS)
-def test_runs_satisfy_gather_and_loop_laws(law: str, f: P.Stage[int, int], items: list[int]) -> None:
-    check_runs(gather_and_loop_law_sides(f, items)[law])
+    with pytest.raises((AssertionError, TermTypeError)):
+        check()

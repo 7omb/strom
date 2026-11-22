@@ -1,142 +1,153 @@
-"""Tests of the generated pipelines of `strategies`: the bounds of their outputs per input, and the leaves and
-the record of the hash pipelines."""
+"""Tests of the generated pipelines of `strategies`: the bounds of their outputs per input, and what `stages`
+and `maps` draw."""
 
+import re
+from collections.abc import Callable
 from contextlib import suppress
 
 import pytest
-from helpers import Failure, at_most_three, collect_inline, meaning
+from helpers import collect_inline, meaning
 from hypothesis import given
+from items import INT, list_of, pair_of, sum_of
 from strategies import (
-    HASH_INPUTS,
-    LEAF_KINDS,
-    MAX_OUTPUTS,
-    Bounded,
-    FanOut,
-    HashLeaf,
+    DISTINCT_INPUTS,
+    TypedTerm,
+    back_to_int,
     chain_of,
+    duplicate_of,
     first_of,
+    flatten_of,
+    fst_of,
     gather_of,
-    hash_leaf,
-    hash_maps,
-    hash_stages,
+    identity_of,
+    leaf_of,
+    left_of,
     loop_of,
-    mix,
+    maps,
     product_of,
-    recorded,
+    right_of,
     route_of,
     second_of,
+    snd_of,
+    stage_of,
     stages,
+    swap_of,
+    tag_by_digest_of,
+    untag_of,
+    via_pair,
+    via_sum,
+    where_of,
 )
+from term_stages import TermTypeError
+from terms import MAX_OUTPUTS, Plumbing
 
 import strom as P
 
 
-def most_outputs(stage: P.Stage[int, int]) -> int:
+def output_bound(stage: P.Stage[int, int]) -> int:
     # every input: a stage reaches its bound on a few only (`at_most_three` emits three for 3 mod 4)
-    return max(len(meaning(stage, [item])) for item in range(-20, 21))
+    return max(len(meaning(stage, [item])) for item in range(-100, 101))
 
 
-ONE_TO_THREE = Bounded(P.stage(at_most_three), 3)
-PAIRS = product_of(ONE_TO_THREE, ONE_TO_THREE, buffer_size=1)
+ONE_TO_THREE: TypedTerm[int, int] = TypedTerm(Plumbing("at_most_three"))  # `helpers.at_most_three`
+PAIRS = via_pair(product_of(ONE_TO_THREE, ONE_TO_THREE, buffer_size=1))
 
 
 # each case gives more outputs than a wrong rule would allow (the larger bound for a product or a chain, the
 # smaller for a route, the loop's without the second application)
 @pytest.mark.parametrize(
-    ("bounded", "expected"),
+    ("typed_term", "expected"),
     [
         (PAIRS, 9),
-        (chain_of(PAIRS, ONE_TO_THREE), 14),
-        (first_of(PAIRS), 9),
-        (second_of(PAIRS), 9),
-        (route_of(PAIRS, ONE_TO_THREE, buffer_size=1), 9),
-        (gather_of(PAIRS, concurrency=1, buffer_size=1), 1),
-        (loop_of(PAIRS, concurrency=1, buffer_size=1), 32),
+        (chain_of(PAIRS, ONE_TO_THREE), 11),
+        (via_pair(first_of(PAIRS)), 9),
+        (via_pair(second_of(PAIRS)), 9),
+        (via_sum(route_of(PAIRS, ONE_TO_THREE, buffer_size=1)), 9),
+        (back_to_int(gather_of(PAIRS, concurrency=1, buffer_size=1)), 1),
+        (loop_of(PAIRS, concurrency=1, buffer_size=1), 15),
     ],
     ids=["product", "chain", "first", "second", "route", "gather", "loop"],
 )
-def test_bounds_cover_the_outputs_of_each_combination(bounded: Bounded, expected: int) -> None:
-    assert most_outputs(bounded.stage) == expected <= bounded.max_outputs
+def test_bounds_cover_the_outputs_of_each_combination(typed_term: TypedTerm[int, int], expected: int) -> None:
+    assert output_bound(stage_of(typed_term, INT, INT)) == expected <= typed_term.max_outputs
+
+
+# ------------------------------------------------------------------ the types that a constructor states
+# The types of a `TypedTerm` are phantoms, so only a build shows that a constructor states those of its node:
+# `stage_of` takes the representations of the stated types, which the checkers hold it to, and raises for a node of
+# other types.
+PAIR, SUM, LIST = pair_of(INT, INT), sum_of(INT, INT), list_of(INT)
+TO_LIST = leaf_of(INT, LIST, 1, "some", "event loop", 1, 1)
+TO_SUM = leaf_of(PAIR, SUM, 2, "one", "io list", 2, 1)
+ON_PAIRS = leaf_of(PAIR, PAIR, 3, "one", "async", 2, 1)
+# annotated: mypy infers no type for what passes a lifted stage from the representations of `stage_of`
+type Tagged = P.Either[int, int]
+ON_FIRST: TypedTerm[tuple[int, Tagged], tuple[list[int], Tagged]] = first_of(TO_LIST)
+ON_SECOND: TypedTerm[tuple[Tagged, int], tuple[Tagged, list[int]]] = second_of(TO_LIST)
+ON_LEFT: TypedTerm[P.Either[int, Tagged], P.Either[list[int], Tagged]] = left_of(TO_LIST)
+ON_RIGHT: TypedTerm[P.Either[Tagged, int], P.Either[Tagged, list[int]]] = right_of(TO_LIST)
+
+CONSTRUCTED: dict[str, Callable[[], object]] = {
+    "leaf_of": lambda: stage_of(TO_SUM, PAIR, SUM),
+    "where_of": lambda: stage_of(where_of(SUM, 4), SUM, SUM),
+    "identity_of": lambda: stage_of(identity_of(PAIR), PAIR, PAIR),
+    "duplicate_of": lambda: stage_of(duplicate_of(SUM), SUM, pair_of(SUM, SUM)),
+    "tag_by_digest_of": lambda: stage_of(tag_by_digest_of(PAIR), PAIR, sum_of(PAIR, PAIR)),
+    "untag_of": lambda: stage_of(untag_of(LIST), sum_of(LIST, LIST), LIST),
+    "swap_of": lambda: stage_of(swap_of(INT, LIST), pair_of(INT, LIST), pair_of(LIST, INT)),
+    "fst_of": lambda: stage_of(fst_of(INT, LIST), pair_of(INT, LIST), INT),
+    "snd_of": lambda: stage_of(snd_of(INT, LIST), pair_of(INT, LIST), LIST),
+    "flatten_of": lambda: stage_of(flatten_of(SUM), list_of(SUM), SUM),
+    "chain_of": lambda: stage_of(chain_of(ON_PAIRS, TO_SUM), PAIR, SUM),
+    "first_of": lambda: stage_of(ON_FIRST, pair_of(INT, SUM), pair_of(LIST, SUM)),
+    "second_of": lambda: stage_of(ON_SECOND, pair_of(SUM, INT), pair_of(SUM, LIST)),
+    "product_of": lambda: stage_of(product_of(TO_LIST, TO_SUM, 1), pair_of(INT, PAIR), pair_of(LIST, SUM)),
+    "left_of": lambda: stage_of(ON_LEFT, sum_of(INT, SUM), sum_of(LIST, SUM)),
+    "right_of": lambda: stage_of(ON_RIGHT, sum_of(SUM, INT), sum_of(SUM, LIST)),
+    "route_of": lambda: stage_of(route_of(TO_LIST, TO_SUM, 1), sum_of(INT, PAIR), sum_of(LIST, SUM)),
+    "gather_of": lambda: stage_of(gather_of(TO_SUM, 1, 1), PAIR, list_of(SUM)),
+    "loop_of": lambda: stage_of(loop_of(ON_PAIRS, 1, 1), PAIR, PAIR),
+    "back_to_int": lambda: stage_of(back_to_int(TO_SUM), PAIR, INT),
+    "via_pair": lambda: stage_of(via_pair(TO_SUM), INT, INT),
+    "via_sum": lambda: stage_of(via_sum(route_of(TO_LIST, TO_LIST, 1)), INT, INT),
+}
+
+
+@pytest.mark.parametrize("constructor", CONSTRUCTED)
+def test_a_constructor_states_the_types_of_its_node(constructor: str) -> None:
+    CONSTRUCTED[constructor]()  # a `TermTypeError` else
+
+
+def test_a_term_of_other_types_than_it_states_is_rejected_when_it_is_built() -> None:
+    forged: TypedTerm[int, int] = TypedTerm(Plumbing("duplicate"))
+    with pytest.raises(TermTypeError, match=re.escape("`duplicate` gives (int, int) for int, not int")):
+        stage_of(forged, INT, INT)
 
 
 @given(stages())
 def test_generated_stages_keep_the_bound_of_outputs(stage: P.Stage[int, int]) -> None:
-    assert most_outputs(stage) <= MAX_OUTPUTS
+    assert output_bound(stage) <= MAX_OUTPUTS
 
 
-# ---- hash pipelines
-def outcome(stage: P.Stage[int, int], item: int) -> str:
-    """The outputs of `stage` for `item`, or its failure."""
-    try:
-        return repr(sorted(meaning(stage, [item])))
-    except ExceptionGroup as failed:
-        return repr(failed.exceptions)
-
-
-@pytest.mark.parametrize("fan_out", ["one", "some", "keep", "fail"])
-def test_a_hash_leaf_gives_the_same_items_in_every_kind(fan_out: FanOut) -> None:
-    by_kind = {
-        kind: [outcome(hash_leaf(7, fan_out, kind, concurrency=2, buffer_size=1).stage, item) for item in range(64)]
-        for kind in LEAF_KINDS
-    }
-    assert all(outcomes == by_kind["loop"] for outcomes in by_kind.values())
-    assert len(set(by_kind["loop"])) > 2  # the items differ: a hash of each
-
-
-def test_the_fan_outs_of_a_hash_leaf() -> None:
-    num_outputs = {
-        fan_out: {len(HashLeaf(0, 7, fan_out, 1).outputs(item)) for item in range(64) if mix(item, 7) % 16}
-        for fan_out in ("one", "some", "keep", "fail")
-    }
-    assert num_outputs == {"one": {1}, "some": {0, 1, 2, 3}, "keep": {0, 1}, "fail": {1}}
-    failing = [item for item in range(64) if mix(item, 7) % 16 == 0]
-    assert failing
-    with pytest.raises(Failure):
-        HashLeaf(0, 7, "fail", 1).outputs(failing[0])
-
-
-@given(hash_stages())
-def test_generated_hash_stages_keep_the_bound_of_outputs(stage: P.Stage[int, int]) -> None:
+@given(stages(failing=True))
+def test_generated_stages_with_failing_leaves_keep_the_bound_of_outputs(stage: P.Stage[int, int]) -> None:
     for item in range(16):
         with suppress(ExceptionGroup):  # a failing leaf
             assert len(meaning(stage, [item])) <= MAX_OUTPUTS
 
 
-@given(hash_maps(), HASH_INPUTS)
-def test_hash_maps_give_one_output_per_input(stage: P.Stage[int, int], items: list[int]) -> None:
+@given(maps(), DISTINCT_INPUTS)
+def test_maps_give_one_output_per_input(stage: P.Stage[int, int], items: list[int]) -> None:
     assert len(meaning(stage, items)) == len(items)
 
 
-@given(hash_stages(failing=False), HASH_INPUTS)
-def test_hash_stages_without_failing_leaves_do_not_fail(stage: P.Stage[int, int], items: list[int]) -> None:
+@given(stages(), DISTINCT_INPUTS)
+def test_stages_fail_only_when_asked_for_failing_leaves(stage: P.Stage[int, int], items: list[int]) -> None:
     meaning(stage, items)
 
 
-@given(hash_stages(ordered=True, failing=False), HASH_INPUTS)
-def test_ordered_hash_stages_give_the_reference_order_on_the_inline_backend(
+@given(stages(ordered=True), DISTINCT_INPUTS)
+def test_ordered_stages_give_the_reference_order_on_the_inline_backend(
     stage: P.Stage[int, int], items: list[int]
 ) -> None:
     assert collect_inline(stage, items) == meaning(stage, items)
-
-
-def test_calls_count_by_leaf_and_input_and_the_calls_above_the_concurrency() -> None:
-    one_at_a_time, two_at_a_time = HashLeaf(0, 7, "one", concurrency=1), HashLeaf(1, 7, "one", concurrency=2)
-    with recorded() as calls:
-        for leaf in (one_at_a_time, two_at_a_time):
-            with calls.call(leaf, 10), calls.call(leaf, 11):  # two calls at one time
-                pass
-            with calls.call(leaf, 10):
-                pass
-    assert calls.counts == {(0, 10): 2, (0, 11): 1, (1, 10): 2, (1, 11): 1}
-    assert calls.num_above_limit == 1  # the second call of the leaf with a concurrency of 1
-
-
-def test_a_leaf_records_into_the_calls_of_its_block() -> None:
-    leaf = HashLeaf(0, 7, "some", concurrency=1)
-    with recorded() as outer:
-        leaf.on_loop(1)
-        with recorded() as inner:
-            list(leaf.lazily(2))
-        leaf.in_pool(3)
-    assert sorted(outer.counts) == [(0, 1), (0, 3)]
-    assert sorted(inner.counts) == [(0, 2)]

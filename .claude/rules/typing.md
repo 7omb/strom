@@ -35,6 +35,7 @@ Ignored now:
   returns; `# type: ignore[possibly-undefined]` at its uses (`strom_tools.commands.snapshot_commands.save_or_diff`).
 - mypy `exhaustive-match` and pyright `reportMatchNotExhaustive` on nested class patterns (`assoc_sum` in
   `tests/stages/test_combinators.py`, 2026-11-11): both ignores on the `match` line.
+- ty 0.0.91 (2026-11-20) in code that is generic over the types of stages: `typing-generic-stages.md`.
 - pyright 1.1.414: `isinstance(group, RunFailed)` on the group `pytest.RaisesGroup` passes to `check` is "never an
   instance" (`RunFailed` is an `ExceptionGroup[Exception]`), but it is (`tests/interpreters/test_streaming.py`,
   2026-11-11).

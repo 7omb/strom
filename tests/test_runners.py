@@ -2,27 +2,88 @@
 stopping early), the inputs (sync and async) and the release of the run's scope."""
 
 import asyncio
+import functools
 import inspect
 import itertools
 import threading
-from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Callable, Generator, Iterable, Iterator
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterable,
+    AsyncIterator,
+    Callable,
+    Generator,
+    Iterable,
+    Iterator,
+)
 from typing import override
 
 import pytest
 from helpers import (
+    BACKEND_KINDS,
+    RUN_LIMIT_TIME,
     SATURATION_GRACE_TIME,
     WAIT_LIMIT_TIME,
+    BackendKind,
     CountingThreads,
     Failure,
     PicklingBackend,
+    bag,
+    collect,
+    collect_inline,
     fail_on_7,
     inc,
+    meaning,
     outputs_of,
     run_error,
+    run_inline,
+    run_on_threads,
 )
+from hypothesis import given
+from strategies import INPUTS, NONEMPTY_INPUTS, stages
 
 import strom as P
 from strom.backends import WorkerId
+
+
+# ------------------------------------------------------------------------------ the laws of runs
+async def piped(f: P.Stage[int, int], g: P.Stage[int, int], items: list[int], pools: P.Pools) -> list[int]:
+    """The outputs of a run of `g` whose inputs are the outputs of a run of `f` on `items`, as they come, for a
+    consumer that lets three steps of the loop pass per output, so that the second run holds the first one back."""
+    found: list[int] = []
+    async with (
+        asyncio.timeout(RUN_LIMIT_TIME),
+        P.stream(f, items, pools) as middle,
+        P.stream(g, middle, pools) as outputs,
+    ):
+        async for out in outputs:
+            found.append(out)
+            for _ in range(3):
+                await asyncio.sleep(0)  # intentional: the consumer is slower than the runs
+    return found
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(stages(), stages(), NONEMPTY_INPUTS)
+def test_runs_compose(backend: BackendKind, f: P.Stage[int, int], g: P.Stage[int, int], items: list[int]) -> None:
+    """A run of `f | g` gives what a run of g gives on the outputs of a run of f, also while that run goes on:
+    the outputs of a run are inputs like any others. On the inputs several times over, so that the queues of
+    the second run fill."""
+    items = items * 4
+    expected = bag(meaning(f | g, items))
+    if backend == "inline":
+        assert bag(run_inline(functools.partial(piped, f, g, items))) == expected
+        assert bag(collect_inline(g, collect_inline(f, items))) == expected
+    else:
+        assert bag(run_on_threads(functools.partial(piped, f, g, items))) == expected
+        assert bag(collect(g, collect(f, items))) == expected
+
+
+@pytest.mark.parametrize("run", [collect_inline, collect])
+@given(stages(), INPUTS, INPUTS)
+def test_a_run_on_two_lists_of_inputs_gives_the_outputs_of_both(
+    run: Callable[[P.Stage[int, int], list[int]], list[int]], f: P.Stage[int, int], items: list[int], more: list[int]
+) -> None:
+    assert bag(run(f, items + more)) == bag(run(f, items)) + bag(run(f, more))
 
 
 # ------------------------------------------------------------------------------ outputs
@@ -267,6 +328,19 @@ async def test_cancelling_a_run_from_outside_raises_cancelled(pools: P.Pools) ->
     task = asyncio.create_task(consume())
     async with asyncio.timeout(WAIT_LIMIT_TIME):
         await running.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_cancelling_a_run_while_it_starts_raises_cancelled(pools: P.Pools) -> None:
+    async def consume() -> None:
+        async with P.stream(P.stage(inc), [1], pools) as outputs:
+            async for _ in outputs:
+                pass
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0)  # intentional: the consumer enters the block and waits for the run's own task
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

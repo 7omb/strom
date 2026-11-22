@@ -24,9 +24,7 @@ class Focus[I, O, A, B, K]:
     `split` gives the leaf's input and a kept value, `merge` combines each output with it, `finish`
     (if any) receives it when the input is handled: in a step after its last output was put (or when
     its handling stops); in a join once both branches are done with the input, possibly before the
-    outputs merged last are put (a counting focus counted them in `merge` already). Plain functions:
-    lifting wraps them (`first_of`, `second_of`, `counted`); runs apply them in the step's task
-    loop (an unlifted step through `same_focus`) and in a join's split and merge loops."""
+    outputs merged last are put (a counting focus counted them in `merge` already)."""
 
     split: Callable[[I], tuple[A, K]]
     merge: Callable[[B, K], O]
@@ -34,7 +32,7 @@ class Focus[I, O, A, B, K]:
 
 
 def same_focus[A, B]() -> Focus[A, B, A, B, None]:
-    """The leaf on the whole input: how a run applies an unlifted step (one task loop for all steps)."""
+    """The leaf on the whole input: the focus of an unlifted step."""
 
     def split(item: A) -> tuple[A, None]:
         return item, None
@@ -72,9 +70,7 @@ def second_focus[A, B, X]() -> Focus[tuple[X, A], tuple[X, B], A, B, X]:
 
 
 def counting_focus[A, B](count: Count) -> Focus[Sequenced[A], Sequenced[B], A, B, int]:
-    """`first_focus` with the sequence number as the second element, counting items.
-
-    It counts the items of each input inside a `product` branch or the body of a `gather` or `loop`: +1
+    """`first_focus` with the sequence number as the second element, counting the items of each input: +1
     for each output before it is put downstream, -1 when the input is handled."""
 
     def split(item: Sequenced[A]) -> tuple[A, int]:
@@ -90,9 +86,8 @@ def counting_focus[A, B](count: Count) -> Focus[Sequenced[A], Sequenced[B], A, B
     return Focus(split, merge, finish)
 
 
-# Lifting a focused step or a join wraps its focus. The wrapping functions take the inner focus, so
-# that it binds their type variables: pyright and ty treat type variables that no argument binds as
-# `Unknown` (as in `first_focus()`), which would leave a wrong lifting unchecked there.
+# The wrapping functions take the inner focus, so that it binds their type variables: pyright and ty
+# treat type variables that no argument binds as `Unknown`, which would leave a wrong lifting unchecked.
 def first_of[I, O, A, B, K, X](inner: Focus[I, O, A, B, K]) -> Focus[tuple[I, X], tuple[O, X], A, B, tuple[K, X]]:
     """`inner` on the first element; each output is paired with the unchanged second one."""
     inner_split, inner_merge, inner_finish = inner.split, inner.merge, inner.finish

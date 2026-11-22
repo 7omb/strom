@@ -11,7 +11,7 @@ from strom._interpreters.steps import inferred_queue_size, run_streaming_focused
 from strom._metrics.events import Enclosing, StepId
 from strom._stages.focus import Sequenced
 from strom._stages.lifting import lift_sequenced
-from strom._stages.model import Chain, FocusedStep, Gather, Join, Left, Loop, Right, Route, Stage, Step
+from strom._stages.model import Chain, Either, FocusedStep, Gather, Join, Left, Loop, Right, Route, Stage, Step
 
 
 class _PendingInput[B, D, T]:
@@ -440,7 +440,13 @@ def _run_streaming_gather[I, O, A, B, K](
     outq: asyncio.Queue[O] = asyncio.Queue(maxsize=gather.buffer_size)
 
     def complete(sequence: int, kept: K) -> None:
-        readyq.put_nowait((outputs_of.pop(sequence, []), kept))
+        try:  # noqa: SIM105 (once per input: `contextlib.suppress` costs a context manager each time)
+            readyq.put_nowait((outputs_of.pop(sequence, []), kept))
+        except asyncio.QueueShutDown:
+            # The body's output stream ended while a step of the body still held an item of the input: the
+            # run failed, and the step completes the input in its `finish` when it is cancelled. Its list is
+            # dropped, because `emit` has ended.
+            pass
 
     in_flight = _InFlight(gather.focus.split, gather.concurrency, complete, body_inq)
     body: Stage[Sequenced[A], Sequenced[B]] = lift_sequenced(gather.body, in_flight.count)
@@ -451,8 +457,9 @@ def _run_streaming_gather[I, O, A, B, K](
             try:
                 b, sequence = body_outq.get_nowait() if not body_outq.empty() else await body_outq.get()
             except asyncio.QueueShutDown:
-                # The body's tasks ended: no input completes any more. Not when cancelled: the body's
-                # steps may still complete inputs then, in their `finish`.
+                # The body's output stream ended: no list is emitted any more. In a run that succeeds the
+                # body's tasks have ended, so no input completes any more; in a failed run its steps may
+                # still complete inputs in their `finish` (`complete` drops their lists).
                 readyq.shutdown()
                 return
             outputs_of[sequence].append(b)
@@ -512,10 +519,10 @@ def _run_streaming_loop[I, O, A, B, K](
         in_flight.release()
 
     in_flight = _InFlight(loop.focus.split, loop.concurrency, complete, body_inq)
-    body: Stage[Sequenced[A], Sequenced[Left[A] | Right[B]]] = lift_sequenced(loop.body, in_flight.count)
+    body: Stage[Sequenced[A], Sequenced[Either[A, B]]] = lift_sequenced(loop.body, in_flight.count)
     body_within = (*within, Enclosing(index, name, "body"))
 
-    async def feed_back(body_outq: Receiver[Sequenced[Left[A] | Right[B]]]) -> None:
+    async def feed_back(body_outq: Receiver[Sequenced[Either[A, B]]]) -> None:
         while True:
             try:
                 tagged, sequence = body_outq.get_nowait() if not body_outq.empty() else await body_outq.get()

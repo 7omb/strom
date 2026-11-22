@@ -10,13 +10,17 @@ import time
 from collections import Counter
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator, Iterator
 from contextlib import suppress
-from typing import Literal, cast, override
+from dataclasses import dataclass
+from typing import Literal, NamedTuple, Protocol, cast, override
 
 import helpers
 import pytest
+from hash_leaves import Calls, LeafCall, recorded
 from helpers import (
+    BACKEND_KINDS,
     SATURATION_GRACE_TIME,
     WAIT_LIMIT_TIME,
+    BackendKind,
     Countdown,
     Failure,
     Tagged,
@@ -46,12 +50,15 @@ from helpers import (
 )
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from strategies import HASH_INPUTS, NONEMPTY_INPUTS, Calls, hash_stages, maps, mix, recorded, stages
+from items import bag_of, mix
+from strategies import DISTINCT_INPUTS, NONEMPTY_INPUTS, hash_leaf, maps, stages
+from typed_stages import SomeStageWithInputs, typed_pipelines
 
 import strom as P
 from strom._interpreters.failures import run_errors
+from strom._runtime import iterator_registry
 from strom._stages.focus import Focus
-from strom._stages.model import Join
+from strom._stages.model import DEFAULT_BUFFER_SIZE, Join
 
 
 def one_left_one_right() -> list[Tagged]:
@@ -62,7 +69,7 @@ def never(_: int) -> bool:
     return False
 
 
-def split_in_two(countdown: Countdown) -> list[P.Left[Countdown] | P.Right[int]]:
+def split_in_two(countdown: Countdown) -> list[P.Either[Countdown, int]]:
     """Feeds back two items per item while the depth lasts: 2 ** depth outputs per input."""
     item, depth = countdown
     return [P.Left((item, depth - 1)), P.Left((item + 1, depth - 1))] if depth > 0 else [P.Right(item)]
@@ -108,13 +115,6 @@ def test_product_matches_results_of_the_same_input_despite_reordering() -> None:
     stage = P.product(P.io_stage(jittery_neg, concurrency=8) | P.stage(inc), P.io_stage(jittery_neg, concurrency=3))
     outputs = collect(stage, [(i, 10 * i) for i in range(200)], io_workers=16)
     assert sorted(outputs) == sorted((-i + 1, -10 * i) for i in range(200))
-
-
-@given(stages(), NONEMPTY_INPUTS)
-# pinned: a concurrent step with a full output queue in front of a slower step (backpressure)
-@example(P.io_stage(double, concurrency=2, buffer_size=1) | P.io_stage(slow_double), list(range(30)))
-def test_runs_agree_with_reference_semantics(stage: P.Stage[int, int], items: list[int]) -> None:
-    assert agrees_with_meaning(stage, items)
 
 
 def test_runs_without_inputs() -> None:
@@ -417,7 +417,7 @@ def test_gather_and_loop_take_no_inputs_beyond_their_limit_while_downstream_wait
     assert num_taken_when_released[0] <= 10 + 3 + 1 + 1 + 3
 
 
-def identity_tagged(item: P.Left[Countdown] | P.Right[int]) -> list[P.Left[Countdown] | P.Right[int]]:
+def identity_tagged(item: P.Either[Countdown, int]) -> list[P.Either[Countdown, int]]:
     return [item]
 
 
@@ -663,7 +663,7 @@ def test_route_rejects_items_that_are_not_tagged() -> None:
 
 def test_loop_rejects_outputs_that_are_not_tagged() -> None:
     """The types forbid such outputs of its body; if untyped code emits them (here: a cast), they must raise."""
-    looped = P.loop(cast(P.Stage[int, P.Left[int] | P.Right[int]], P.io_stage(inc)))
+    looped = P.loop(cast(P.Stage[int, P.Either[int, int]], P.io_stage(inc)))
     with run_error(AssertionError, "unreachable"):
         collect(looped, [1])
     with run_error(AssertionError, "unreachable"):
@@ -691,6 +691,25 @@ def test_inputs_completing_while_a_failed_run_is_cancelled_raise_nothing() -> No
         holding.clear()
         with run_error(Failure):
             collect(P.io_stage(fail_once_held) | stage, [1, 7])
+
+
+def test_an_input_completing_after_the_body_of_a_gather_failed_raises_nothing() -> None:
+    # The last step of the body fails for the first input. The gather emits that input's list and takes the
+    # second input, which the first step of the body then holds; meanwhile the failure ends the body's output
+    # stream, and with it the gather's collecting. Cancelling the first step completes the second input (in the
+    # step's `finish`), when no list is taken any more: that must not raise.
+    held: list[int] = []
+
+    async def hold_from_the_second(item: int) -> AsyncIterator[int]:
+        if item != 7:
+            held.append(item)
+            await asyncio.Event().wait()  # until cancelled
+        yield item
+
+    body = P.async_stage(hold_from_the_second) | P.stage(fail_on_7)
+    with run_error(Failure):
+        collect(P.gather(body, concurrency=1), [7, 8])
+    assert held == [8]  # the run got there: the second input was inside the body when the run was cancelled
 
 
 # ------------------------------------------------------------- closing and cancellation
@@ -801,7 +820,7 @@ async def test_an_async_iterator_stopped_between_two_items_is_closed_by_its_step
             await asyncio.sleep(0)
             assert num_made == num_made_before
             tasks_of_the_run = asyncio.all_tasks()
-            raise Failure  # the reader fails: the run is cancelled
+            raise Failure  # the consumer fails: the run is cancelled
     assert len(closed_by) == 1
     assert closed_by[0] in tasks_of_the_run
 
@@ -849,91 +868,103 @@ def test_cancelling_a_run_stops_it_and_closes_the_generators(pools: P.Pools, end
     assert ran_out == []  # the cancel did not wait for the running pool tasks
 
 
-# ---------------------------------------------------------- general properties, on hash pipelines
-# Pipelines whose leaves are drawn part by part and record their calls (`strategies.hash_stages`), on the inline
+# ---------------------------------------------------------- general properties, on generated pipelines
+# Pipelines whose leaves are drawn part by part and record their calls (`strategies.stages`), on the inline
 # backend, where a failing example fails again when Hypothesis reruns it, and on the thread pools, which alone
 # reach the pinning pool and let the calls of a pool leaf overlap. They state what holds for every pipeline, to
 # find the bugs no dedicated test was written for.
-type HashBackend = Literal["inline", "threads"]
-HASH_BACKENDS: list[HashBackend] = ["inline", "threads"]
 
 
-def collect_hashes(stage: P.Stage[int, int], items: list[int], backend: HashBackend) -> tuple[list[int], Calls]:
+def collect_recorded[I, O](stage: P.Stage[I, O], items: list[I], backend: BackendKind) -> tuple[list[O], Calls]:
     """The outputs of a run on `backend` and the calls of its leaves; on the thread pools the calls overlap."""
     with recorded(overlapping=backend == "threads") as calls:
         return (collect_inline(stage, items) if backend == "inline" else collect(stage, items)), calls
 
 
-@pytest.mark.parametrize("backend", HASH_BACKENDS)
-@given(hash_stages(), HASH_INPUTS)
-def test_hash_pipelines_agree_with_reference_semantics_or_fail_with_the_users_errors(
-    backend: HashBackend, stage: P.Stage[int, int], items: list[int]
-) -> None:
+# Each property as a check of a stage and its inputs of any type: of the pipelines on ints here, and of those
+# of pairs, sums and lists below (`typed_stages`). Outputs are compared as bags, a list in them as a bag too.
+def check_agreement_or_failure[I](backend: BackendKind, stage: P.Stage[I, object], items: list[I]) -> None:
     try:
         expected = meaning(stage, items)
-    except ExceptionGroup:  # a failing leaf met an input it fails for: about one example in 20
+    except ExceptionGroup:  # a failing leaf met an input it fails for: about one example in 50
         with pytest.raises(ExceptionGroup) as info:
-            collect_hashes(stage, items, backend)
+            collect_recorded(stage, items, backend)
         assert isinstance(info.value, P.RunFailed)
         for error in info.value.exceptions:  # only the user's errors, each naming a stage
             assert isinstance(error, Failure)
             assert any(note.startswith("in stage") for note in error.__notes__)
         return
-    outputs, _ = collect_hashes(stage, items, backend)
-    assert bag(outputs) == bag(expected)
+    outputs, _ = collect_recorded(stage, items, backend)
+    assert bag_of(outputs) == bag_of(expected)
 
 
-@pytest.mark.parametrize("backend", HASH_BACKENDS)
-@given(hash_stages(), HASH_INPUTS)
-def test_a_run_calls_each_leaf_with_the_inputs_of_the_reference_semantics(
-    backend: HashBackend, stage: P.Stage[int, int], items: list[int]
-) -> None:
-    """Of a run that succeeds: the reference semantics stops at the first failure, and a failing run has made
-    calls for other inputs and branches by then."""
+def check_calls[I](backend: BackendKind, stage: P.Stage[I, object], items: list[I]) -> None:
     with recorded() as expected:
         try:
             meaning(stage, items)
         except ExceptionGroup:
             return
-    _, calls = collect_hashes(stage, items, backend)
+    _, calls = collect_recorded(stage, items, backend)
     assert calls.counts == expected.counts
 
 
-@pytest.mark.parametrize("backend", HASH_BACKENDS)
-@given(hash_stages(), HASH_INPUTS)
-def test_a_leaf_never_has_more_calls_at_a_time_than_its_concurrency(
-    backend: HashBackend, stage: P.Stage[int, int], items: list[int]
-) -> None:
-    """Also in a failing run. On the inline backend only the calls of async leaves overlap."""
+def check_concurrency[I](backend: BackendKind, stage: P.Stage[I, object], items: list[I]) -> None:
     with recorded(overlapping=backend == "threads") as calls, suppress(P.RunFailed):
         if backend == "inline":
             collect_inline(stage, items)
         else:
             collect(stage, items)
-    assert calls.num_above_limit == 0
+    assert calls.above_limit() == []
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(stages(failing=True), DISTINCT_INPUTS)
+# pinned: a concurrent step with a full output queue in front of a slower step (backpressure)
+@example(P.io_stage(double, concurrency=2, buffer_size=1) | P.io_stage(slow_double), list(range(30)))
+def test_runs_agree_with_reference_semantics_or_fail_with_the_users_errors(
+    backend: BackendKind, stage: P.Stage[int, int], items: list[int]
+) -> None:
+    check_agreement_or_failure(backend, stage, items)
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(stages(failing=True), DISTINCT_INPUTS)
+def test_a_run_calls_each_leaf_with_the_inputs_of_the_reference_semantics(
+    backend: BackendKind, stage: P.Stage[int, int], items: list[int]
+) -> None:
+    """Of a run that succeeds: the reference semantics stops at the first failure, and a failing run has made
+    calls for other inputs and branches by then."""
+    check_calls(backend, stage, items)
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(stages(failing=True), DISTINCT_INPUTS)
+def test_a_leaf_never_has_more_calls_at_a_time_than_its_concurrency(
+    backend: BackendKind, stage: P.Stage[int, int], items: list[int]
+) -> None:
+    """Also in a failing run. On the inline backend only the calls of async leaves overlap."""
+    check_concurrency(backend, stage, items)
 
 
 MOST_INPUTS_TAKEN = 2000  # far above what the queues and tasks of a generated pipeline hold
 
 
-@given(hash_stages(), HASH_INPUTS)
-def test_a_pipeline_stops_taking_inputs_while_its_reader_waits(stage: P.Stage[int, int], items: list[int]) -> None:
-    """On inputs without end, a reader that took one output and waits holds the pipeline back: for 200 steps
-    of the loop no input is taken, long before `MOST_INPUTS_TAKEN`. Where an unbounded queue lets the pipeline
-    run ahead, a run to the end of its inputs would hang or fill the memory; this fails the example."""
+def taken_by_a_waiting_run(stage: P.Stage[int, object], inputs: Iterator[int]) -> int | None:
+    """The inputs that a run of `stage` on the inline backend has taken of `inputs`, at most
+    `MOST_INPUTS_TAKEN`, when its consumer holds one output and no input was taken for 200 steps of the loop;
+    None if no output came."""
     num_taken = 0
 
-    def inputs() -> Iterator[int]:
+    def counted() -> Iterator[int]:
         nonlocal num_taken
-        for turn in range(MOST_INPUTS_TAKEN):
-            for item in items:
-                if num_taken == MOST_INPUTS_TAKEN:
-                    return
-                num_taken += 1
-                yield mix(item, turn) >> 32
+        for item in inputs:
+            if num_taken == MOST_INPUTS_TAKEN:
+                return
+            num_taken += 1
+            yield item
 
     async def read_one_and_wait(pools: P.Pools) -> bool:
-        async with asyncio.timeout(helpers.RUN_LIMIT_TIME), P.stream(stage, inputs(), pools) as outputs:
+        async with asyncio.timeout(helpers.RUN_LIMIT_TIME), P.stream(stage, counted(), pools) as outputs:
             async for _ in outputs:
                 break
             else:
@@ -945,20 +976,298 @@ def test_a_pipeline_stops_taking_inputs_while_its_reader_waits(stage: P.Stage[in
                 num_before = num_taken
             return True
 
+    return num_taken if run_inline(read_one_and_wait) else None
+
+
+@given(stages(failing=True), DISTINCT_INPUTS)
+def test_a_pipeline_stops_taking_inputs_while_its_consumer_waits(stage: P.Stage[int, int], items: list[int]) -> None:
+    """On inputs without end, a consumer that took one output and waits holds the pipeline back: for 200 steps
+    of the loop no input is taken, long before `MOST_INPUTS_TAKEN`. Where an unbounded queue lets the pipeline
+    run ahead, a run to the end of its inputs would hang or fill the memory; this fails the example."""
+    inputs = (mix(item, turn) >> 32 for turn in range(MOST_INPUTS_TAKEN) for item in items)
     try:
-        waited = run_inline(read_one_and_wait)
+        num_taken = taken_by_a_waiting_run(stage, inputs)
     except P.RunFailed:  # a failing leaf: the run says nothing about its queues
         return
-    if waited:
+    if num_taken is not None:
         assert num_taken < MOST_INPUTS_TAKEN
 
 
-@given(hash_stages(), HASH_INPUTS)
+CHAIN_STEPS = st.lists(
+    st.tuples(st.sampled_from([1, 2, 4, 16]), st.sampled_from([1, 2, 10, 20])), min_size=1, max_size=3
+)
+"""The concurrency and the buffer size of each step of a chain."""
+
+
+@given(CHAIN_STEPS)
+def test_a_waiting_chain_has_taken_what_its_queues_and_tasks_hold(steps: list[tuple[int, int]]) -> None:
+    """The sizes that the user guide gives, as a number: a chain of async steps with one output per input has
+    taken the queue of the run's inputs, which holds twice the concurrency of the first step and at least the
+    default buffer, an input per call and the output queue of each step, the output that its consumer holds
+    and the input in the feeder's hand."""
+    chain = [P.async_stage(async_inc, concurrency=concurrency, buffer_size=size) for concurrency, size in steps]
+    stage = chain[0]
+    for step in chain[1:]:
+        stage |= step
+    held_by_steps = sum(concurrency + buffer_size for concurrency, buffer_size in steps)
+    num_taken = taken_by_a_waiting_run(stage, iter(range(MOST_INPUTS_TAKEN)))
+    assert num_taken == max(DEFAULT_BUFFER_SIZE, 2 * steps[0][0]) + held_by_steps + 2
+
+
+class ConsumerFailure(Exception):
+    """What a consumer raises in the block of `stream`."""
+
+
+@dataclass(frozen=True)
+class Take:
+    """A consumer's command: it takes `num_outputs` outputs, one by one, or those that are left of the stream."""
+
+    num_outputs: int
+
+
+@dataclass(frozen=True)
+class Wait:
+    """A consumer's command: it waits for `num_steps` steps of the loop."""
+
+    num_steps: int
+
+
+type ConsumerCommand = Take | Wait
+type ConsumerEnd = Literal["end", "leave", "fail"]
+_CONSUMER_COMMANDS: list[Callable[[int], ConsumerCommand]] = [
+    Take,
+    Take,
+    Wait,
+]  # a consumer that takes nothing sees little
+_CONSUMER_ENDS: list[ConsumerEnd] = ["end", "leave", "fail"]
+
+
+def _consumer_command(command: Callable[[int], ConsumerCommand], number: int) -> ConsumerCommand:
+    return command(number)
+
+
+class ConsumerScript(NamedTuple):
+    """What the consumer of a run does in the block of `stream`: its `commands` in turn, each a number of outputs
+    to take or of steps of the loop to wait, then its `end`: it reads to the end of the stream, leaves the
+    block or raises a `ConsumerFailure` in it. After `cancel_after` steps of the loop its task is cancelled from
+    outside, wherever it is by then."""
+
+    commands: list[ConsumerCommand]
+    end: ConsumerEnd
+    cancel_after: int | None
+
+
+CONSUMER_SCRIPTS = st.builds(
+    ConsumerScript,
+    st.lists(
+        st.builds(_consumer_command, st.sampled_from(_CONSUMER_COMMANDS), st.integers(1, 5)), min_size=1, max_size=4
+    ),
+    st.sampled_from(_CONSUMER_ENDS),
+    st.none() | st.integers(0, 30) | st.integers(30, 200),  # also while the run starts, and late in it
+)
+
+
+@dataclass(frozen=True)
+class Returned:
+    """The consumer's task returned: it left the block of `stream` without an error."""
+
+
+@dataclass(frozen=True)
+class Raised:
+    """The consumer's task raised `error`, which left the block of `stream`."""
+
+    error: BaseException
+
+
+@dataclass(frozen=True)
+class Cancelled:
+    """A cancellation ended the consumer's task."""
+
+
+type ConsumerExit = Returned | Raised | Cancelled
+"""How the task of a consumer ended."""
+
+
+class Consumed[O](NamedTuple):
+    """What a consumer got: the `outputs` it read, in their order; `ended`, whether it met the end of the stream;
+    `exit`, how its task ended; `cancel_sent`, whether its task was cancelled before it was done; and the `calls`
+    of the leaves."""
+
+    outputs: list[O]
+    ended: bool
+    exit: ConsumerExit
+    cancel_sent: bool
+    calls: Calls
+
+
+def _exit_of(consumer: asyncio.Task[None]) -> ConsumerExit:
+    """How the task `consumer`, which is done, ended."""
+    if consumer.cancelled():
+        return Cancelled()
+    error = consumer.exception()
+    return Returned() if error is None else Raised(error)
+
+
+def follow[I, O](script: ConsumerScript, stage: P.Stage[I, O], items: list[I]) -> Consumed[O]:
+    """A run of `stage` on the inline backend whose consumer follows `script`. However the block of `stream` is
+    left, the run is over by then, before its pools are closed: no task of it is left, so no leaf is called
+    later, every call of a leaf has ended, so every iterator of one has ended or is closed, and no worker keeps
+    an iterator."""
+    outputs: list[O] = []
+    ended = False
+
+    async def read(pools: P.Pools) -> None:
+        nonlocal ended
+        async with asyncio.timeout(helpers.RUN_LIMIT_TIME), P.stream(stage, items, pools) as run_outputs:
+
+            async def take() -> None:  # one by one: a consumer that is cancelled keeps what it took
+                nonlocal ended
+                try:
+                    outputs.append(await anext(run_outputs))
+                except StopAsyncIteration:
+                    ended = True
+
+            for command in script.commands:
+                match command:
+                    case Take(num_outputs):
+                        for _ in range(num_outputs):
+                            if not ended:
+                                await take()
+                    case Wait(num_steps):
+                        for _ in range(num_steps):
+                            await asyncio.sleep(0)
+            while script.end == "end" and not ended:
+                await take()
+            if script.end == "fail" and not ended:
+                raise ConsumerFailure
+
+    async def read_and_check(pools: P.Pools) -> Consumed[O]:
+        consumer = asyncio.create_task(read(pools))
+        cancel_sent = False
+        if script.cancel_after is not None:
+            for _ in range(script.cancel_after):
+                if consumer.done():
+                    break
+                await asyncio.sleep(0)
+            cancel_sent = consumer.cancel()
+        await asyncio.wait([consumer])
+        assert asyncio.all_tasks() == {asyncio.current_task()}
+        assert calls.num_running() == 0
+        assert iterator_registry._PROCESS_REGISTRY.iterators == {}
+        return Consumed(outputs, ended, _exit_of(consumer), cancel_sent, calls)
+
+    with recorded(hold_iterators=True) as calls:
+        return run_inline(read_and_check)
+
+
+@given(stages(failing=True), DISTINCT_INPUTS, CONSUMER_SCRIPTS)
+# pinned: a leaf fails, which a drawn consumer seldom lives to see: read to the end, and cancelled on the way
+@example(P.io_stage(fail_on_7, concurrency=2), list(range(12)), ConsumerScript([Take(2)], "end", None))
+@example(P.io_stage(fail_on_7, concurrency=2), list(range(12)), ConsumerScript([Take(2)], "end", 12))
+# pinned: the consumer leaves while an async leaf waits to put the next item of its iterator
+@example(hash_leaf(0, "some", "async", 2, 1), list(range(8)), ConsumerScript([Take(1)], "leave", None))
+def test_a_consumer_gets_outputs_of_the_reference_semantics_whatever_it_does(
+    stage: P.Stage[int, int], items: list[int], script: ConsumerScript
+) -> None:
+    """A consumer that takes outputs, waits, leaves, fails or is cancelled: what it read is part of the outputs of
+    the reference semantics, and all of them at the end of the stream; the leaves got no call that the
+    reference semantics does not make; and only the errors of the leaves and of the consumer leave the block."""
+    check_consumer(script, stage, items)
+
+
+def check_consumer[I, O](script: ConsumerScript, stage: P.Stage[I, O], items: list[I]) -> None:
+    with recorded() as expected:
+        try:
+            reference: list[O] | None = meaning(stage, items)
+        except ExceptionGroup:
+            reference = None
+    consumed = follow(script, stage, items)
+    match consumed.exit:
+        case Returned():
+            assert not consumed.cancel_sent  # a cancellation ends the consumer, unless an error leaves the block
+            assert script.end != "fail" or consumed.ended  # else the consumer got to its end, and its error left
+        case Cancelled():
+            assert consumed.cancel_sent  # nothing else cancels a consumer
+        case Raised(error=left):
+            assert isinstance(left, P.RunFailed)
+            for error in left.exceptions:
+                if isinstance(error, ConsumerFailure):
+                    assert script.end == "fail"
+                else:
+                    assert isinstance(error, Failure)
+                    assert reference is None
+    if consumed.ended:  # the end of the stream is never a failure in disguise
+        assert reference is not None
+        assert bag_of(consumed.outputs) == bag_of(reference)
+    if reference is not None:
+        assert bag_of(consumed.outputs) <= bag_of(reference)
+        assert consumed.calls.counts <= expected.counts
+
+
+@given(stages(ordered=True), DISTINCT_INPUTS, CONSUMER_SCRIPTS)
+def test_a_consumer_of_an_ordered_pipeline_gets_the_first_outputs_of_the_reference_semantics(
+    stage: P.Stage[int, int], items: list[int], script: ConsumerScript
+) -> None:
+    """Where every step has a concurrency of 1, the k outputs a consumer took are the first k of the reference
+    semantics, which is lazy."""
+    consumed = follow(script, stage, items)
+    assert consumed.outputs == meaning(stage, items)[: len(consumed.outputs)]
+
+
+# The same properties on pipelines of pairs, sums and lists: there a pair has two different elements, and a
+# tagged item and a list pass through further stages (`typed_stages`).
+class Check[K](Protocol):
+    """A property as a check of a stage and its inputs of any type, on a backend or with a consumer's script."""
+
+    def __call__[I](self, key: K, stage: P.Stage[I, object], items: list[I], /) -> None: ...
+
+
+def check_typed[K](check: Check[K], key: K, pipeline: SomeStageWithInputs) -> None:
+    """`check` of a pipeline whose type is not known statically."""
+
+    def check_opened[I](stage: P.Stage[I, object], items: list[I]) -> None:
+        check(key, stage, items)
+
+    pipeline.opened_by(check_opened)
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(typed_pipelines(failing=True))
+def test_typed_runs_agree_with_reference_semantics_or_fail_with_the_users_errors(
+    backend: BackendKind, pipeline: SomeStageWithInputs
+) -> None:
+    check_typed(check_agreement_or_failure, backend, pipeline)
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(typed_pipelines(failing=True))
+def test_a_typed_run_calls_each_leaf_with_the_inputs_of_the_reference_semantics(
+    backend: BackendKind, pipeline: SomeStageWithInputs
+) -> None:
+    check_typed(check_calls, backend, pipeline)
+
+
+@pytest.mark.parametrize("backend", BACKEND_KINDS)
+@given(typed_pipelines(failing=True))
+def test_a_typed_leaf_never_has_more_calls_at_a_time_than_its_concurrency(
+    backend: BackendKind, pipeline: SomeStageWithInputs
+) -> None:
+    check_typed(check_concurrency, backend, pipeline)
+
+
+@given(typed_pipelines(failing=True), CONSUMER_SCRIPTS)
+def test_a_consumer_of_a_typed_pipeline_gets_outputs_of_the_reference_semantics_whatever_it_does(
+    pipeline: SomeStageWithInputs, script: ConsumerScript
+) -> None:
+    check_typed(check_consumer, script, pipeline)
+
+
+@given(stages(failing=True), DISTINCT_INPUTS)
 def test_a_run_on_the_inline_backend_repeats(stage: P.Stage[int, int], items: list[int]) -> None:
     """The same outputs in the same order, or the same errors, and the same calls: what lets Hypothesis shrink a
     failing example. A failing run cancels its tasks, which `run_inline` puts in a fixed order."""
 
-    def outcome() -> tuple[str, Counter[tuple[int, int]]]:
+    def outcome() -> tuple[str, Counter[LeafCall]]:
         with recorded() as calls:
             try:
                 return repr(collect_inline(stage, items)), calls.counts

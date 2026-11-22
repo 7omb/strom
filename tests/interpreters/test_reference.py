@@ -33,7 +33,7 @@ def test_reference_loop_closes_the_open_outputs_when_stopped_early() -> None:
     # Checked inside the running loop: unclosed async generators are closed later, at the loop's shutdown.
     closed: list[int] = []
 
-    def endless_countdown(item: int) -> Iterator[P.Left[int] | P.Right[int]]:
+    def endless_countdown(item: int) -> Iterator[P.Either[int, int]]:
         try:
             yield P.Right(item)
             yield P.Left(item + 1)

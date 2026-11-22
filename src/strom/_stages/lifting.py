@@ -18,7 +18,7 @@ from strom._stages.focus import (
     second_focus,
     second_of,
 )
-from strom._stages.model import Chain, Focused, FocusedStep, Left, Right, Route, Stage, Step
+from strom._stages.model import Chain, Either, Focused, FocusedStep, Left, Right, Route, Stage, Step
 
 
 def lift_first[I, O, X](stage: Stage[I, O]) -> Stage[tuple[I, X], tuple[O, X]]:
@@ -44,9 +44,7 @@ def _lift_first_step[I, O, X](step: Step[I, O]) -> Stage[tuple[I, X], tuple[O, X
 
 
 def _lift_first_focused[I, O, A, B, K, X](focused: Focused[I, O, A, B, K]) -> Stage[tuple[I, X], tuple[O, X]]:
-    """first of a focused step, a join, a gather or a loop: x travels with the stage's own kept value, so a
-    join needs no further join or queue, and the body of a gather or loop (and a loop's feedback) is not
-    lifted."""
+    """x travels with the stage's own kept value: its branches or its body are not lifted."""
     return focused.with_focus(first_of(focused.focus))
 
 
@@ -57,8 +55,8 @@ def _lift_first_chain[I, M, O, X](chain: Chain[I, M, O]) -> Stage[tuple[I, X], t
 
 
 def _lift_first_route[I, O, A, B, C, D, X](route: Route[I, O, A, B, C, D]) -> Stage[tuple[I, X], tuple[O, X]]:
-    """first(R): x goes with the input into the chosen branch, which is lifted to carry it."""
-    choose: Callable[[tuple[I, X]], Left[tuple[A, X]] | Right[tuple[C, X]]] = _choose_first(route.choose)
+    """x goes with the input into the chosen branch, which is lifted to carry it."""
+    choose: Callable[[tuple[I, X]], Either[tuple[A, X], tuple[C, X]]] = _choose_first(route.choose)
     lifted_left: Stage[tuple[A, X], tuple[B, X]] = lift_first(route.left)
     lifted_right: Stage[tuple[C, X], tuple[D, X]] = lift_first(route.right)
     from_left: Callable[[tuple[B, X]], tuple[O, X]] = _from_first(route.from_left)
@@ -74,15 +72,14 @@ def _lift_first_route[I, O, A, B, C, D, X](route: Route[I, O, A, B, C, D]) -> St
     )
 
 
-# Lifting a route composes its functions with these (dist and undist of a product over a sum). Like
-# the focus wrappers, they take the inner function, but the passed-through type X is bound by no
-# argument: the lifting functions annotate their results, so that all three checkers check them.
+# Lifting a route composes its functions with these. No argument binds the passed-through type X, so
+# the lifting functions annotate their results for the checkers.
 def _choose_first[I, A, C, X](
-    choose: Callable[[I], Left[A] | Right[C]],
-) -> Callable[[tuple[I, X]], Left[tuple[A, X]] | Right[tuple[C, X]]]:
+    choose: Callable[[I], Either[A, C]],
+) -> Callable[[tuple[I, X]], Either[tuple[A, X], tuple[C, X]]]:
     """`choose` on the first element; the chosen branch's input is paired with the second one."""
 
-    def choose_pair(pair: tuple[I, X]) -> Left[tuple[A, X]] | Right[tuple[C, X]]:
+    def choose_pair(pair: tuple[I, X]) -> Either[tuple[A, X], tuple[C, X]]:
         item, x = pair  # unpacked: an input that is not a pair raises
         match choose(item):
             case Left(a):
@@ -96,11 +93,11 @@ def _choose_first[I, A, C, X](
 
 
 def _choose_second[I, A, C, X](
-    choose: Callable[[I], Left[A] | Right[C]],
-) -> Callable[[tuple[X, I]], Left[tuple[X, A]] | Right[tuple[X, C]]]:
+    choose: Callable[[I], Either[A, C]],
+) -> Callable[[tuple[X, I]], Either[tuple[X, A], tuple[X, C]]]:
     """Mirror image of `_choose_first`: `choose` on the second element."""
 
-    def choose_pair(pair: tuple[X, I]) -> Left[tuple[X, A]] | Right[tuple[X, C]]:
+    def choose_pair(pair: tuple[X, I]) -> Either[tuple[X, A], tuple[X, C]]:
         x, item = pair
         match choose(item):
             case Left(a):
@@ -164,7 +161,7 @@ def _lift_second_chain[I, M, O, X](chain: Chain[I, M, O]) -> Stage[tuple[X, I], 
 
 def _lift_second_route[I, O, A, B, C, D, X](route: Route[I, O, A, B, C, D]) -> Stage[tuple[X, I], tuple[X, O]]:
     """Mirror image of `_lift_first_route`."""
-    choose: Callable[[tuple[X, I]], Left[tuple[X, A]] | Right[tuple[X, C]]] = _choose_second(route.choose)
+    choose: Callable[[tuple[X, I]], Either[tuple[X, A], tuple[X, C]]] = _choose_second(route.choose)
     lifted_left: Stage[tuple[X, A], tuple[X, B]] = lift_second(route.left)
     lifted_right: Stage[tuple[X, C], tuple[X, D]] = lift_second(route.right)
     from_left: Callable[[tuple[X, B]], tuple[X, O]] = _from_second(route.from_left)
@@ -184,11 +181,9 @@ def lift_sequenced[I, O](stage: Stage[I, O], count: Count) -> Stage[Sequenced[I]
     """A `product` branch or the body of a `gather` or `loop`: `stage` on the first element of (item, sequence
     number) pairs.
 
-    Pushed down like `lift_first`; every step counts the items of each input with `count`
-    (`counting_focus` for a plain step, `counted` around the focus of a focused step). A nested join, gather
-    or loop counts as one step (`counted` around its focus): +1 per output in its `merge`, -1 per input in
-    its `finish`. A nested route is lifted like `_lift_first_route`: it passes each item on 1:1, so only
-    its branches' steps count."""
+    Pushed down like `lift_first`; every step counts the items of each input with `count`. A nested join,
+    gather or loop counts as one step; a nested route passes each item on 1:1, so only its branches' steps
+    count."""
     match stage:
         case Step():
             return _lift_sequenced_step(stage, count)
@@ -222,7 +217,7 @@ def _lift_sequenced_chain[I, M, O](chain: Chain[I, M, O], count: Count) -> Stage
 def _lift_sequenced_route[I, O, A, B, C, D](
     route: Route[I, O, A, B, C, D], count: Count
 ) -> Stage[Sequenced[I], Sequenced[O]]:
-    choose: Callable[[Sequenced[I]], Left[Sequenced[A]] | Right[Sequenced[C]]] = _choose_first(route.choose)
+    choose: Callable[[Sequenced[I]], Either[Sequenced[A], Sequenced[C]]] = _choose_first(route.choose)
     lifted_left: Stage[Sequenced[A], Sequenced[B]] = lift_sequenced(route.left, count)
     lifted_right: Stage[Sequenced[C], Sequenced[D]] = lift_sequenced(route.right, count)
     from_left: Callable[[Sequenced[B]], Sequenced[O]] = _from_first(route.from_left)

@@ -1,5 +1,4 @@
-"""Stages as data: `Stage`, the sum tags `Left` and `Right`, the leaves (and `Using`, a function of a leaf
-that uses a worker handle) and the stage kinds."""
+"""Stages as data: `Stage`, the sum tags `Left` and `Right` with their type `Either`, the leaves and the stage kinds."""
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterable, Callable, Iterable
@@ -13,10 +12,8 @@ type Resource = Literal["cpu", "io"]
 
 
 # ---------------------------------------------------------------------------- stages
-# Stage declares its variance explicitly, matching its meaning (a function I -> O): contravariant
-# in the input, covariant in the output. Inference (PEP 695 syntax) cannot be used: with the
-# self-referential `__or__`, mypy infers invariance (or, without other members, even the flipped
-# variance), and pyright infers an invariant output.
+# Explicit variance, that of a function I -> O: with the self-referential `__or__`, mypy and pyright
+# infer a wrong one from the PEP 695 syntax.
 _I = TypeVar("_I", contravariant=True)
 _O = TypeVar("_O", covariant=True)
 _R = TypeVar("_R")
@@ -27,8 +24,8 @@ _T = TypeVar("_T", covariant=True)  # a sum tag's value; explicit: pyright infer
 class Stage(Generic[_I, _O]):
     """Maps each input to a bag of outputs (1:0..n), as data.
 
-    Built by the factories (`stage`, `io_stage`, ...) and the combinators (`|`, `product`, `route`,
-    `gather`, `loop`, ...); pure data, which `stream` runs."""
+    Built by the factories (`stage`, `io_stage`, ...) and the combinators (`|`, `product`, ...); `stream`
+    runs it."""
 
     name: str
 
@@ -41,17 +38,14 @@ class Stage(Generic[_I, _O]):
 
     @override
     def __repr__(self) -> str:
-        """The name, and the settings of the parts that differ from the defaults (`strom._stages.display`).
-
-        Not the generated dataclass repr: it showed the internal kinds, focuses and function addresses."""
+        """The name, and the settings of the parts that differ from the defaults (`strom._stages.display`)."""
         from strom._stages.display import settings as settings_of  # imported here: it matches on the kinds
 
         settings = settings_of(self)
         return f"<Stage {self.name!r}{f' ({"; ".join(settings)})' if settings else ''}>"
 
 
-# ---- sum tags: the values of the sum type Left[A] | Right[C] that `route` takes and emits;
-# `match` tells them apart (`case Left(a)`)
+# ---- sum tags: the values of the sum type Either[A, C] that `route` takes and emits
 @final
 @dataclass(frozen=True, slots=True)
 class Left(Generic[_T]):
@@ -68,6 +62,10 @@ class Right(Generic[_T]):
     value: _T
 
 
+type Either[A, B] = Left[A] | Right[B]
+"""A tagged item: a `Left` of an A or a `Right` of a B."""
+
+
 DEFAULT_BUFFER_SIZE: Final = 10
 """The default `buffer_size` (steps that wait, `product`) and the smallest inferred one (event-loop
 steps and a run's inputs, see `strom._interpreters.streaming`)."""
@@ -80,10 +78,8 @@ DEFAULT_IN_FLIGHT: Final = 10
 # ---- leaves: the user's function as data (where it runs); every leaf is 1:0..n
 @dataclass(frozen=True, kw_only=True, eq=False)
 class Expand[I, O]:
-    """The items of fn(item).
-
-    On the event loop (resource=None), streamed on the "io" pool (one pool task per item of an iterator; a
-    list or a tuple whole, in one) or collected in one task on the "cpu" pool."""
+    """The items of fn(item): on the event loop (resource=None), streamed on the "io" pool or collected in
+    one pool task on the "cpu" pool."""
 
     fn: Callable[[I], Iterable[O]]
     resource: Resource | None = None
@@ -105,10 +101,10 @@ type Leaf[I, O] = Expand[I, O] | AsyncExpand[I, O]
 @final
 @dataclass(frozen=True, slots=True, eq=False)
 class Using(Generic[_I, _O]):
-    """A user function that uses a worker handle (built by `using`, `strom._runtime.worker_handles.worker_handle`):
-    an ordinary function of a leaf, I -> Iterable[O], that names its handle for the stage's repr.
+    """A user function that uses a worker handle (built by `using`): an ordinary function of a leaf that
+    names its handle for the stage's repr.
 
-    `call` hides the handle's type (picklable if the handle's opener and the function are)."""
+    `call` is picklable if the handle's opener and the function are."""
 
     call: Callable[[_I], Iterable[_O]]
     fn_name: str
@@ -127,9 +123,9 @@ class Using(Generic[_I, _O]):
 class Step[I, O](Stage[I, O]):
     """One processing step: its leaf maps each input to 0..n outputs.
 
-    concurrency: max input items of this step in flight at once (per occurrence).
-    buffer_size: size of the output queue (backpressure towards this step); None (event-loop steps):
-    inferred from the part that takes its outputs (see `strom._interpreters.steps`).
+    concurrency: max inputs of this step in flight at once (per occurrence).
+    buffer_size: size of the output queue; None (event-loop steps): inferred from the part that takes its
+    outputs (`strom._interpreters.steps`).
     """
 
     leaf: Leaf[I, O]
@@ -147,26 +143,21 @@ class Step[I, O](Stage[I, O]):
 @dataclass(frozen=True, kw_only=True, eq=False, repr=False)
 class Focused[I, O, A, B, K](Stage[I, O], ABC):
     """A stage that applies its parts (A -> 0..n B) to its inputs through `focus`: a focused step, a join, a
-    gather or a loop.
-
-    Lifting such a stage wraps its focus and keeps everything else (`with_focus`), so each kind passes its
-    settings on in one place, next to its fields."""
+    gather or a loop. Lifting it wraps its focus (`with_focus`)."""
 
     focus: Focus[I, O, A, B, K]
 
     @abstractmethod
     def with_focus[I2, O2, K2](self, focus: Focus[I2, O2, A, B, K2]) -> Stage[I2, O2]:
-        """This stage with `focus` in place of its own: every other field as it is.
+        """This stage with `focus` in place of its own.
 
-        A method, as only a kind's own class sees the type parameters it adds to A and B; it builds data and
-        runs nothing."""
+        A method, because only a kind's own class sees the type parameters it adds to A and B."""
 
 
 @dataclass(frozen=True, kw_only=True, eq=False, repr=False)
 class FocusedStep[I, O, A, B, K](Focused[I, O, A, B, K]):
-    """`step` applied to its inputs through `focus` (a lifted step, or a step in a `product` branch).
-
-    It runs as one step with the settings of `step`; its name is that of `step`."""
+    """`step` applied to its inputs through `focus`: a lifted step, which runs as one step with the name
+    and the settings of `step`."""
 
     step: Step[A, B]
 
@@ -188,14 +179,11 @@ class Join[I, O, A, B, C, D, T](Focused[I, O, tuple[A, C], tuple[B, D], T]):
     """A `product` stage: `left` and `right` applied to the pair of branch inputs through `focus`.
 
     For each input i: ((a, c), t) = split(i); emit merge((b, d), t) for each output b of `left` on
-    a and d of `right` on c; finish(t) (if any) once both branches are done with i. `left` and
-    `right` run as two independent streams. Plain `product` focuses on the whole input
-    (`same_focus`); lifting wraps the focus as for a focused step; inside a branch, `finish`
-    reports the input's completion to the enclosing join (see `lift_sequenced`).
+    a and d of `right` on c; finish(t) (if any) once both branches are done with i.
     buffer_size: size of the queues into both branches and of the output queue.
 
-    Typing: I and O are type parameters of their own, not tuples of the others, so that matching a
-    Stage[I, O] keeps them in the type checkers; A to D and T stay hidden like a chain's M.
+    I and O are separate type parameters, not tuples of the others, so that matching a Stage[I, O] keeps
+    them in the type checkers; likewise in `Route`, `Gather` and `Loop`.
     """
 
     left: Stage[A, B]
@@ -217,16 +205,12 @@ class Route[I, O, A, B, C, D](Stage[I, O]):
     """A `route` stage: each input goes to ONE branch, `left` (A -> B) or `right` (C -> D).
 
     For each input i: if choose(i) is Left(a), emit from_left(b) for each output b of `left` on a;
-    if it is Right(c), emit from_right(d) for each output d of `right` on c. `left` and `right` run as
-    two independent streams. Plain `route` chooses by the input's tag and tags the outputs; lifting
-    composes these functions and lifts both branches, so the passed-through element travels with the
-    item through its branch (nothing is kept at the route, nothing is counted).
+    if it is Right(c), emit from_right(d) for each output d of `right` on c. It holds no focus: lifting
+    composes these functions and lifts both branches.
     buffer_size: size of the queues into both branches and of the output queue.
-
-    Typing: as for `Join`, I and O are type parameters of their own.
     """
 
-    choose: Callable[[I], Left[A] | Right[C]]
+    choose: Callable[[I], Either[A, C]]
     left: Stage[A, B]
     right: Stage[C, D]
     from_left: Callable[[B], O]
@@ -244,12 +228,9 @@ class Gather[I, O, A, B, K](Focused[I, O, A, list[B], K]):
     """A `gather` stage: `body` applied to each input through `focus`, its outputs collected.
 
     For each input i: (a, k) = split(i); emit merge(the list of the outputs of `body` on a, k) once the
-    body holds no item of i any more; then finish(k) (if any). Plain `gather` focuses on the whole input
-    (`same_focus`); lifting wraps the focus as for a join.
+    body holds no item of i any more; then finish(k) (if any).
     concurrency: max inputs in flight (taken, their list not yet put); buffer_size: size of the output
     queue.
-
-    Typing: as for `Join`, I and O are type parameters of their own.
     """
 
     body: Stage[A, B]
@@ -275,14 +256,11 @@ class Loop[I, O, A, B, K](Focused[I, O, A, B, K]):
 
     For each input i: (a, k) = split(i); `body` on a, and on each a' of an output Left(a') (feedback);
     emit merge(b, k) for each output Right(b); finish(k) (if any) once the body holds no item of i any
-    more. Plain `loop` focuses on the whole input (`same_focus`); lifting wraps the focus as for a
-    join, so the body and its feedback are never lifted.
+    more.
     concurrency: max inputs in flight (taken, not yet complete); buffer_size: size of the output queue.
-
-    Typing: as for `Join`, I and O are type parameters of their own.
     """
 
-    body: Stage[A, Left[A] | Right[B]]
+    body: Stage[A, Either[A, B]]
     concurrency: int = DEFAULT_IN_FLIGHT
     buffer_size: int = DEFAULT_BUFFER_SIZE
 

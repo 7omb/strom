@@ -136,7 +136,8 @@ Working on pairs:
 
 Branching by a condition:
   * An item is tagged `Left(a)` or `Right(c)`: by tag_by(pred) (Left if pred is true), or by any
-    stage emitting `Left`/`Right` values.
+    stage emitting `Left`/`Right` values. The type of a tagged item is `Either[A, C]`, an alias of
+    `Left[A] | Right[C]` for annotations: tell the tags apart with `match` on `Left(a)` and `Right(c)`.
   * route(f, g) sends each tagged item to ONE branch: Left(a) to f, Right(c) to g; the outputs keep
     their tag (Left(b), Right(d)). left(f) = route(f, identity()) applies f to Left items only,
     right(g) = route(identity(), g) g to Right items only. untag() gives the value of either tag.
@@ -152,7 +153,7 @@ Repeating until done:
   * loop(f): a feedback loop: f emits Left(a) to continue with a (f is applied to it again) and
     Right(b) to output b. An input is complete once f holds no item of it any more; one whose Lefts
     never end never completes. E.g. paging through an API, `loop(io_stage(fetch_page))`:
-        def fetch_page(url: str) -> Iterator[Left[str] | Right[Item]]:
+        def fetch_page(url: str) -> Iterator[Either[str, Item]]:
             page = get(url)
             yield from (Right(item) for item in page.items)  # output each item
             if page.next_url:
@@ -219,7 +220,8 @@ Semantics:
     gets one input, never the stream; and where `***` of two functions gives one pair, product gives
     every pair of the branches' outputs.
   * Laws of stages equate outputs (as bags), not calls: product(f, g) calls g once per input,
-    first(f) | second(g) once per output of f.
+    first(f) | second(g) once per output of f. So one side of a law may fail where the other one
+    never makes the failing call.
 
 Resources vs. concurrency:
   * A run's inputs are iterated on the event loop (a sync iterable must not block; an async one may
@@ -396,7 +398,7 @@ from strom._stages.factories import (
     untag,
     where,
 )
-from strom._stages.model import Left, Right, Stage
+from strom._stages.model import Either, Left, Right, Stage
 
 __all__ = [
     "Stage",
@@ -428,6 +430,7 @@ __all__ = [
     "product",
     "Left",
     "Right",
+    "Either",
     "route",
     "left",
     "right",

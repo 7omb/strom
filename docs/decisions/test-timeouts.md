@@ -7,8 +7,8 @@ profile (2026-11-13).
 
 Decided with it:
 
-- A run of a sync test has 5 s (`helpers.RUN_LIMIT_TIME`, also in `check_runs` of the law tests, 2026-11-13). A stalled
-  run then fails its Hypothesis example, which shrinks to a minimal pipeline, where pytest-timeout would end the process
+- A run of a sync test has 5 s (`helpers.RUN_LIMIT_TIME`, also in the runs of the law tests, 2026-11-13). A stalled run
+  then fails its Hypothesis example, which shrinks to a minimal pipeline, where pytest-timeout would end the process
   with no example. Each shrink of a stall waits the limit: an injected stall of `loop` (its body's input never shut
   down) shrank to `f=inc` in 11 s at 5 s and ran past the 120 s timeout at 30 s. The suite passed twice under the `ci`
   profile with 1 s.

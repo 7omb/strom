@@ -14,6 +14,7 @@ from strom._stages.focus import Focus
 from strom._stages.model import (
     AsyncExpand,
     Chain,
+    Either,
     Expand,
     FocusedStep,
     Gather,
@@ -181,7 +182,7 @@ def _run_reference_loop[I, O, A, B, K](loop: Loop[I, O, A, B, K]) -> ItemFn[I, O
 
     async def evaluate(a: A) -> AsyncGenerator[B]:
         # typed as iterators: `anext` of an async generator is typed with `Any` (a Coroutine)
-        stack: list[AsyncIterator[Left[A] | Right[B]]] = [run_body(a)]
+        stack: list[AsyncIterator[Either[A, B]]] = [run_body(a)]
         try:
             while stack:
                 try:
