@@ -45,3 +45,6 @@ what the request names; when it names nothing, all of these:
 - Change nothing in a review unless asked; the user picks the findings to implement. Recommend a session per group of
   findings (the file carries the IDs): a session that implements several groups outgrows its context, and after each
   summary it reads the docs again.
+- When asked to implement findings: an ID that the list lacks (`7a` where finding 7 has no options) gets its reading
+  stated in one line, and the work goes on. A finding that does not hold once its code is read is reported with the
+  reason, and its fix is left out.

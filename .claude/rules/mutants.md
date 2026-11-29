@@ -6,6 +6,8 @@ paths:
 
 # Mutants
 
+One injected bug, for the test of a change; generated mutants for an audit of a module's tests: `mutmut.md` (here).
+
 - A mutant of the tools: `bin/mutant.py --replace tools/strom_tools/<module>.py OLD NEW -- -q tests/tools/<test>`; the
   copy holds `tools/`, `bin/` and the hook command beside `src/`.
 - `bin/mutant.py` has its own `--timeout` (default 300 s): never wrap it in `timeout`, which kills it before its verdict

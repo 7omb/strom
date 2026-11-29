@@ -11,6 +11,8 @@ Why the parts are as they are:
 - A step names its check, because an agent's own tests did not detect what it had lost of a specification.
 - Open questions are a section of the plan, because the chat is not there for a later session.
 - A plan without a trade-off has no Design, because one skeleton for every size made small changes large.
+- The candidate designs go to the user before the plan is written, because most corrections of past sessions were of the
+  design, made after a plan or code stood on it (`/insights`, 2026-11-29: "wrong approach" in 26 cases).
 
 **Rejected**
 

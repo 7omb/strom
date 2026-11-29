@@ -54,6 +54,12 @@
             ln -s ${pkgs.procps}/bin/ps ${pkgs.procps}/bin/pgrep ${pkgs.procps}/bin/pkill $out/bin/
             ln -s ${pkgs.util-linux}/bin/taskset $out/bin/
           '')
+          # pdftotext (the text of a paper a researcher downloaded) and pdftoppm (Claude Code's Read tool renders
+          # the pages of a PDF with it) of poppler-utils:
+          (pkgs.runCommand "pdf-tools" { } ''
+            mkdir -p $out/bin
+            ln -s ${pkgs.poppler-utils}/bin/pdftotext ${pkgs.poppler-utils}/bin/pdftoppm $out/bin/
+          '')
           # Profiles a command it starts (`py-spy record -- CMD`; ptrace reaches only its own children), and
           # times a short command over many runs (the hook command):
           py-spy

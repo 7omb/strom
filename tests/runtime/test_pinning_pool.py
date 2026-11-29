@@ -259,6 +259,16 @@ def test_a_worker_the_pool_does_not_have_is_a_lookup_error() -> None:
         submitted(pool, thread_of, None, WorkerId("gone"))
 
 
+def test_a_worker_of_another_pool_is_a_lookup_error() -> None:
+    made, made_by_other = Workers(), Workers()
+    with pool_of(1, made) as pool, pool_of(1, made_by_other) as other:
+        for each in (pool, other):  # both have their first worker
+            submitted(each, thread_of, None).result(WAIT_LIMIT_TIME)
+        [worker_of_other] = made_by_other.ids.values()
+        with pytest.raises(LookupError, match="no worker"):
+            submitted(pool, thread_of, None, worker_of_other)
+
+
 def test_an_unpinned_call_avoids_an_idle_thread_whose_worker_holds_what_pinned_calls_need() -> None:
     made = Workers()
     with pool_of(2, made) as pool:
@@ -443,6 +453,7 @@ def test_the_shutdown_wakes_idle_threads_and_raises_the_errors_of_the_closes() -
     wait_until_idle(pool, 3)
     with pytest.raises(BaseExceptionGroup) as info:  # every thread is woken, closes its worker and ends
         pool.shutdown()
+    assert info.value.message == "closing the workers of a pool failed"
     assert sorted(str(error) for error in info.value.exceptions) == sorted(
         worker_id.token for worker_id in made.failing
     )

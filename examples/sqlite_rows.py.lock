@@ -71,6 +71,7 @@ source = { editable = "../" }
 bench = [{ name = "pytest-benchmark" }]
 dev = [
     { name = "hypothesis", specifier = ">=6.170.14" },
+    { name = "mutmut", specifier = ">=3.9" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio" },

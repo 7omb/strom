@@ -200,6 +200,9 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
 - A name for a simple type, an `int` or a `str` that identifies something, is a `NewType`, so that the checkers tell it
   apart from other values of that type (`LeafNumber` and `Digest` in the tests); a type alias names a compound type
   (`Either`, `CallEvent`).
+- A value with several fields is a record with named fields, a frozen dataclass or a `NamedTuple` (`LeafCall` in the
+  tests), so that a use names the field it reads. A tuple is for the pairs of the API (`duplicate`, `first`) and for a
+  sequence of one type.
 - Privacy by namespace (PEP 8): the private packages carry the `_` (the tools are no API: none of their packages does);
   inside them, a name another library module imports has none, a name used only in its own module (or class) keeps it,
   also if tests use it. A definition used by one other module only lives there, unless it is its module's entry point or
@@ -228,6 +231,8 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
   API. A backend's contract is tested on every backend (`tests/runtime/test_backends.py`), with the test-only
   `PicklingBackend` standing in for a backend without shared memory.
 - Never weaken an assertion to make a test pass or fast.
+- A generated stage has the types of its items, source and target, not `object`:
+  `docs/decisions/typed-generated-stages.md`.
 - Testing notes and benchmark conventions: `.claude/rules/tests.md`, `.claude/rules/benchmarks.md` and the notes of the
   areas beside them.
 
@@ -237,6 +242,9 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
   the class's name in snake case (`HandleTable` in `handle_table`, `Pools` in `pools`); a family of classes or functions
   defined together, the family's in the plural (`events`, `backends`, `combinators`); functions of one operation, the
   operation's (`fusion`, `lifting`). A sub-package groups the modules of one feature and is named after it.
+- Functions: the name says what the function returns or does, in the terms of `GLOSSARY.md`, so that a call reads
+  without its body. A helper stands for a concept that has such a name and holds for more than the case it was written
+  for; the body of one that has neither stays at its only use.
 - Leaf classes are verbs (`Expand`, `AsyncExpand`). A function building the ItemFn of a leaf is the leaf's gerund plus
   where it runs: nothing for the event loop, `_streamed` (one pool task per item) or `_listed` (all items in one pool
   task), e.g. `_expanding_streamed`. Focuses are named after what they do: `first_focus`, `counting_focus`; one wrapping

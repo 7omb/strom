@@ -24,12 +24,10 @@ when the budget is used up, the report with what was not reached under "Not foun
 2. **Read the sources themselves**, not the search results, and of each only what answers a question: ask WebFetch the
    question, with the request to quote the passage and name its section. Download a page only when a finding needs a
    quote WebFetch did not give, and read the download with `grep -n -a` and a range of lines, never whole. WebFetch gets
-   no text out of a paper as a PDF but saves the file and names its path, and the jail has no poppler, so Read cannot
-   open it either: extract the text with pypdf, from a script outside the directory of the download
-   (`uv run --no-project --with pypdf python -I SCRIPT FILE`, with `PdfReader(FILE).pages[n].extract_text()` in the
-   script). ugrep takes that text for binary: `grep -a`. A publisher that answers with a bot challenge or 403 (Springer,
-   Taylor & Francis, PubMed): look for an author's copy (a university repository, ERIC, arXiv, the group's page); never
-   switch off certificate checks.
+   no text out of a paper as a PDF but saves the file and names its path: extract the text with
+   `pdftotext -layout FILE OUT`, with OUT outside the repository as an absolute path. ugrep takes that text for binary:
+   `grep -a`. A publisher that answers with a bot challenge or 403 (Springer, Taylor & Francis, PubMed): look for an
+   author's copy (a university repository, ERIC, arXiv, the group's page); never switch off certificate checks.
 3. **Mark what you did not read in the source itself**: a claim from the abstract, from a summary by others or from
    memory, advice that no study backs.
 4. **Relate** each finding to strom: what it supports, what it speaks against, what does not carry over and why.

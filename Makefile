@@ -73,6 +73,28 @@ bench:
 bench-results:
 	$(RUN) pytest benchmarks/benchmark.py -p no:randomly --benchmark-disable $(ARGS)
 
+# Generated mutants of one module against some tests (mutmut; reading its survivors: .claude/rules/mutmut.md):
+# `make mutants MODULE=src/strom/_runtime/pinning_pool.py TESTS=tests/runtime` runs them and prints the diff of each
+# that survived. MODULE may be a pattern, TESTS is what selects the tests for pytest, ARGS go to `mutmut run` (names
+# of mutants to run only those, `--max-children N`). mutmut writes its mutants beside the pyproject.toml it reads and
+# takes the module and the tests from that file only, so it runs in a copy of the working tree.
+.PHONY: mutants
+mutants: MODULE :=
+mutants: TESTS :=
+mutants: copy := .checks/mutmut
+mutants: mutmut := $(CURDIR)/.venv/bin/mutmut
+mutants:
+	$(if $(and $(MODULE),$(TESTS)),,$(error usage: make mutants MODULE=src/strom/... TESTS=tests/...))
+	rm -rf $(copy) && mkdir -p $(copy)
+	git ls-files -z -co --exclude-standard -- src tests tools pyproject.toml | xargs -0 cp --parents -t $(copy)
+	printf '%s\n' '' '[tool.mutmut]' 'source_paths = ["src/"]' 'only_mutate = ["$(MODULE)"]' 'also_copy = ["tools/"]' \
+		'pytest_add_cli_args_test_selection = [$(foreach test,$(TESTS),"$(test)",)]' \
+		'pytest_add_cli_args = ["-p", "no:randomly", "-p", "no:cacheprovider", "-p", "no:benchmark"]' \
+		>> $(copy)/pyproject.toml
+	cd $(copy) && $(mutmut) run $(ARGS)
+	cd $(copy) && $(mutmut) results | sed -n 's/^ *\(.*\): survived$$/\1/p' \
+		| while read -r name; do $(mutmut) show "$$name"; done
+
 .PHONY: build
 build:
 	uv build

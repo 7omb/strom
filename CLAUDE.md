@@ -17,6 +17,8 @@ the files they work on). Where each kind of fact lives and how the docs are main
 - Additions to the public API need the user's go-ahead.
 - If the repository is not in the state the user describes (a commit, a branch, a tag), say so first and wait, also with
   the parts of the request that seem independent of it.
+- "The docs" of a component are its files under `docs/` (decisions, plans, research); its docstrings when the request
+  names them.
 - Every change: reproduce the problem before (test or measurement), validate after. Which checks a kind of change needs
   and how to run them: skill `validate-change`.
 - Edit files with Edit/Write, not with scripts in Bash: only those edits show the user a diff and run the PostToolUse
@@ -62,6 +64,7 @@ make lint | type               # ruff check, format --check, bin/check_docs.py |
 make fix [FILES="…"]           # the fixers: ruff's fixes and format, mdformat; on every file, or on the given ones
 make examples                  # bin/run_examples.py [NAME ...]: every example (a uv script), or the named ones
 make bench | bench-results     # benchmarks/benchmark.py (no xdist) | each once, results only (rules/benchmarks.md)
+make mutants MODULE=… TESTS=…  # mutmut on one module, in a copy; a long run (rules/mutmut.md)
 make build                     # sdist and wheel in dist/
 tox [-e 3.14t] [-- ARGS]       # the make targets; test on 3.14 and 3.14t (ARGS: pytest's), bench-results at scale 0.2
 pre-commit run --all-files     # the commit hook: standard hooks, mdformat, make fix, nixpkgs-fmt, make lint | type

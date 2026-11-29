@@ -13,6 +13,13 @@ Decided with it:
 - The dispatcher imports the modules of an event's handlers only for that event, and the docs check is a sub-package, so
   that the hook after a Bash call reads the rules files without git (Measured). The tests in `tests/tools/hooks/` check
   which modules each event loads.
+- The report after an edit blocks once per file while only its numbers change, because each edit of several that were
+  sent together got the report of the error they were to fix: 83 blocks for 55 reports in the sessions of 2026-11-11 to
+  2026-11-28. The Stop hook reports what is left (`strom_tools.hooks.python_fixes`).
+- The command guard follows a `cd`, so that a relative path counts in the directory the command writes it in: a subagent
+  that changes nothing was refused `cd /tmp/x; cat > probe.py` five times (2026-11-15 to 2026-11-22). After a `cd` it
+  cannot follow, a relative path names nothing, because the guard prevents slips and is no sandbox
+  (`strom_tools.hooks.command_guards`).
 - A note beside a block stays as it is: both are printed, and the hooks reference says the JSON is read with exit code 2
   too (`strom_tools.hooks.hook_results`; not yet observed: B28 in `docs/todo.md`).
 

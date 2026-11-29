@@ -26,7 +26,8 @@ def refusal(repository: Repository, command: str, agent_type: str | None = None)
     ("command", "refused_for"),
     [
         ("sed -i 's/3/4/' src/strom/_parts/shards.py", "`sed -i` on src/strom/_parts/shards.py"),
-        ("cd /x && sed -E -i.bak -e 's/a/b/' src/strom/_parts/shards.py", "`sed -i`"),
+        ("ls && sed -E -i.bak -e 's/a/b/' src/strom/_parts/shards.py", "`sed -i`"),
+        ("cd src/strom && sed -i 's/a/b/' _parts/shards.py", "`sed -i` on src/strom/_parts/shards.py"),
         ("sed --in-place 's/a/b/' src/strom/_parts/shards.py", "`sed -i`"),
         ("perl -pi -e 's/a/b/' src/strom/_parts/shards.py", "`perl -i`"),
         ("timeout 300 uv run --frozen python bin/mutant.py --replace a b c", "`timeout` kills"),
@@ -57,6 +58,7 @@ def test_a_command_against_an_agreement_is_refused_with_what_to_do(
         "sed -i 's/a/b/' .checks/probe.py",  # generated files
         "sed -i 's/a/b/' /tmp/somewhere/probe.py",  # outside the repository
         "sed -i 's/a/b/' src/strom/_parts/missing.py",  # nothing to edit
+        "cd /tmp/somewhere && sed -i 's/a/b/' src/strom/_parts/shards.py",  # from another directory
         "timeout 120 uv run --frozen pytest -q",
         "uv run --frozen python bin/mutant.py --timeout 60 --replace a b c",
         "git stash create",
@@ -83,6 +85,8 @@ def test_other_commands_pass(guarded: Repository, command: str) -> None:
         ("ls src | tee listing.txt", "`tee` writes listing.txt"),
         ("echo x > src/strom/_parts/notes.txt", "a redirection writes src/strom/_parts/notes.txt"),
         ("pytest -q 2>>report.txt", "a redirection writes report.txt"),
+        ("cd src; ls > listing.txt", "a redirection writes src/listing.txt"),
+        ("ls > /dev/null\n(cd src/strom && rm _parts/shards.py)", "`rm` writes src/strom/_parts/shards.py"),
         ("git checkout HEAD~1 -- src", "`git checkout` changes the working tree"),
         ("git -C . restore src/strom/_parts/shards.py", "`git restore` changes the working tree"),
         ("make fix FILES=src/strom/_parts/shards.py", "`make fix` rewrites files"),
@@ -108,6 +112,9 @@ def test_a_subagent_that_changes_nothing_is_refused_what_writes_the_repository(
         "echo x > .checks/probe.txt; touch .checks/probe.py",  # generated files
         "cp src/strom/_parts/shards.py /tmp/somewhere/",  # a copy to probe
         "ls missing 2>/dev/null",
+        "cd /tmp/somewhere; cat > probe.py <<'E'\nprint(1)\nE\ntouch probe.txt",  # relative, from outside
+        "mkdir -p .checks/probes && cd '.checks/probes' && echo {} > config.json && rm -f old.json",
+        'cd "$S"; echo x > probe.py; cp probe.py copy.py',  # a directory this guard cannot follow
         "grep -n '>' src/strom/_parts/shards.py; grep -c \">=\" src/strom/_parts/shards.py",  # quoted, no redirection
         "git diff --stat HEAD; git log -3; git show HEAD:README.md",
         "ruff format --check src; ruff check src; uv run --frozen ruff format --diff src",

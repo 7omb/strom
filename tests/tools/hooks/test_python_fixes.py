@@ -33,6 +33,24 @@ def test_what_ruff_reports_after_an_edit_blocks(repository: Repository) -> None:
     assert result.message.startswith("ruff check after the edit:\nsrc/a.pyi:1:1: E501 Line too long\nmake: *** ")
 
 
+def test_a_report_of_a_file_blocks_once_while_only_its_numbers_change(repository: Repository) -> None:
+    with_makefile(repository)
+    edited = write(repository, "src/a.py", "")
+    other = write(repository, "src/b.py", "")
+    write(repository, "lint-python.fails", "E501 Line too long (124 > 120) --> 3:121\n")
+    assert isinstance(after_edit(repository, edit(edited)), Block)
+    write(repository, "lint-python.fails", "E501 Line too long (124 > 120) --> 4:121\n")
+    assert after_edit(repository, edit(edited)) is None, "the error of the edit before, a line further down"
+    assert isinstance(after_edit(repository, edit(other)), Block), "another file"
+    assert isinstance(after_edit(repository, edit(edited)), Block), "another file was reported since"
+    write(repository, "lint-python.fails", "F722 Syntax error in forward annotation --> 4:121\n")
+    assert isinstance(after_edit(repository, edit(edited)), Block), "another error"
+    (repository.root / "lint-python.fails").unlink()
+    assert after_edit(repository, edit(edited)) is None
+    write(repository, "lint-python.fails", "F722 Syntax error in forward annotation --> 4:121\n")
+    assert isinstance(after_edit(repository, edit(edited)), Block), "the file was clean since"
+
+
 def test_other_files_are_left_as_written(repository: Repository, tmp_path: Path) -> None:
     with_makefile(repository)
     write(repository, "lint-python.fails", "an error\n")

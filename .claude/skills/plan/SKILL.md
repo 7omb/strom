@@ -13,7 +13,12 @@ findings is a review (skill `review`).
 
 1. **Analyse** the code the plan changes: every use of what changes (`grep`, `bin/rename.py OLD NEW` as a dry run for
    names), the tests and docs that cite it.
-2. **Write** its parts in this order (why: `docs/decisions/plan-form.md`):
+2. **Choose the design with the user** when the change can be built in ways that differ in what a user or contributor
+   sees (the types, the names, where the code goes): name two or three candidates in the chat, each in a sentence or two
+   with what it assumes and its trade-off, among them the most general one and the one with the fewest concepts, then a
+   recommendation, and wait for the pick. The candidates that lose go under **Rejected** of the Design. A change with
+   one design that fits the conventions skips this step.
+3. **Write** its parts in this order (why: `docs/decisions/plan-form.md`):
    - An opening paragraph: the date and the state (waiting for its open questions, agreed, or in progress with the next
      step), what is true afterwards and how one sees it (a command, a test, a measurement).
    - **Requirements**: everything the user asked for, updated in place with every new request. Under it "Not part of it"
@@ -32,12 +37,12 @@ findings is a review (skill `review`).
      (skill `validate-change`), with only the details needed to execute it. The first step reproduces the problem; the
      last compares the result with the requirements, records the decisions and measurements in `docs/decisions/` and
      deletes the plan.
-3. **Cite** code by name, not by line number; a file the plan only proposes by its name without path and extension (a
+4. **Cite** code by name, not by line number; a file the plan only proposes by its name without path and extension (a
    module `shards` in `src/strom/_runtime/`) or with an ellipsis: `bin/check_docs.py` fails on a path that does not
    exist. A claim about runtime behaviour ("once per worker", "teardown runs at shutdown") is checked with a probe
    script in the scratchpad before it goes into the plan; third-party packages via
    `uv run --frozen --with PKG python probe.py`.
-4. **Review** before handing it over: one pass with the lenses of `ARCHITECTURE.md`, and every design and example
+5. **Review** before handing it over: one pass with the lenses of `ARCHITECTURE.md`, and every design and example
    against the requirements; fix what it finds. A plan whose task is marked **API** (`docs/todo.md`) is then read by the
    subagent `reviewer` too, because the author's pass is anchored on the design it wrote: give it the plan as its scope
    and what the plan is for, once when the plan is written and again when a revision changes its Result. The run counts
@@ -56,7 +61,7 @@ When asked to go through a plan again (errors, simplifications, research):
 - **The revision replaces the plan in place and is self-contained**: it never mentions the earlier version, what
   changed, or "V2"/"V3" (the user asked for this repeatedly; git keeps the history). Report the differences in the chat,
   not in the plan.
-- End with the review of step 4 of "Writing one".
+- End with the review of step 5 of "Writing one".
 
 ## Refreshing one
 

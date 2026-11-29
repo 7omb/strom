@@ -16,12 +16,14 @@
                   `tee` and their like, a git call that changes the working tree, and the fixers.
 
 A simple command is a part between `;`, `&&`, `||`, `|` and newlines; the lines of a here-document are its
-input, not commands. A command that `shlex` cannot split is let through: the guard prevents slips, it is no
-sandbox."""
+input, not commands. A relative path is one in the directory the `cd`s before it lead to, from the root on (a
+subshell's `cd` is taken to last); after a `cd` this guard cannot follow (`cd "$S"`, `cd -`) it names nothing:
+`cd /tmp/x; cat > probe.py` was refused to subagents as a write of the repository (5 blocks, 2026-11-15 to 22).
+A command that `shlex` cannot split is let through: the guard prevents slips, it is no sandbox."""
 
 import re
 import shlex
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
 
@@ -67,19 +69,23 @@ def before_bash(repository: Repository, event: ToolRequested) -> HookResult:
     if event.tool != "Bash" or event.command is None:
         return None
     read_only = event.agent_type in _CHANGE_NOTHING
-    reasons = [
-        reason
-        for words in _simple_commands(event.command)
-        if (reason := _refused(repository, words, read_only=read_only))
-    ]
-    if read_only and (redirected := _inside(repository, list(_redirected(event.command)))):
+    directory: Path | None = repository.root
+    reasons: list[str] = []
+    for words in _simple_commands(event.command):
+        if words[0] == "cd":
+            directory = _entered(directory, words[1:])
+        elif reason := _refused(repository, directory, words, read_only=read_only):
+            reasons.append(reason)
+    if read_only and (redirected := _in_repository(repository, _redirected(repository, event.command))):
         reasons.append(f"a redirection writes {', '.join(redirected)}: {_NOTHING_CHANGED}")
     once = [reason for number, reason in enumerate(reasons) if reason not in reasons[:number]]
     return Block("\n".join(once)) if reasons else None
 
 
-def _redirected(command: str) -> Iterator[str]:
-    """The files the redirections of `command` write (`> file`, `2>>file`); a `>` inside quotes is none."""
+def _redirected(repository: Repository, command: str) -> Iterator[Path]:
+    """The files the redirections of `command` write (`> file`, `2>>file`), as far as their directory is known; a
+    `>` inside quotes is none."""
+    directory: Path | None = repository.root
     for line in _command_lines(command):
         lexer = shlex.shlex(line, posix=False, punctuation_chars=True)  # not posix: a quoted word keeps its quotes
         lexer.whitespace_split = True
@@ -87,9 +93,28 @@ def _redirected(command: str) -> Iterator[str]:
             tokens = list(lexer)
         except ValueError:  # unbalanced quotes
             return
-        for token, target in pairwise(tokens):
-            if token in _REDIRECTIONS:
-                yield target.strip("'\"")
+        for number, (part, target) in enumerate(pairwise(tokens)):
+            word = target.strip("'\"")
+            if part == "cd" and (number == 0 or set(tokens[number - 1]) <= _OPERATORS):
+                directory = _entered(directory, [word])
+            elif part in _REDIRECTIONS and (path := _located(directory, word)) is not None:
+                yield path
+
+
+def _entered(directory: Path | None, arguments: Sequence[str]) -> Path | None:
+    """The directory after `cd arguments` in `directory`; None if this guard cannot tell (as for `directory`)."""
+    named = [word for word in arguments if not word.startswith("-")]
+    return _located(directory, named[0]) if named else None
+
+
+def _located(directory: Path | None, word: str) -> Path | None:
+    """The path `word` names in `directory`; None if this guard cannot tell: the shell expands the word (`~`,
+    `$`), or it is relative and the directory is not known."""
+    if word.startswith("~") or "$" in word:
+        return None
+    if Path(word).is_absolute():
+        return Path(word)
+    return None if directory is None else directory / word
 
 
 def _simple_commands(command: str) -> Iterator[list[str]]:
@@ -125,9 +150,9 @@ def _command_lines(command: str) -> Iterator[str]:
         yield line
 
 
-def _refused(repository: Repository, words: Sequence[str], *, read_only: bool) -> str | None:
-    """Why the simple command `words` is refused; None if it is not. `read_only`: its caller changes nothing in
-    the repository."""
+def _refused(repository: Repository, directory: Path | None, words: Sequence[str], *, read_only: bool) -> str | None:
+    """Why the simple command `words`, run in `directory` (None: not known), is refused; None if it is not.
+    `read_only`: its caller changes nothing in the repository."""
     rest = list(words)
     assigned: set[str] = set()
     timed = False
@@ -152,7 +177,7 @@ def _refused(repository: Repository, words: Sequence[str], *, read_only: bool) -
             "own `--timeout` (mutant) or fewer runs and a narrower `-k` (ab), in the background."
         )
     match Path(rest[0]).name:
-        case "sed" | "perl" if _in_place(rest[1:]) and (edited := _repository_files(repository, rest[1:])):
+        case "sed" | "perl" if _in_place(rest[1:]) and (edited := _repository_files(repository, directory, rest[1:])):
             return (
                 f"`{rest[0]} -i` on {', '.join(edited)}: edit files of the repository with Edit or Write (they show "
                 "the user a diff and run the edit hook); a rename or a move across many files: bin/rename.py."
@@ -160,22 +185,22 @@ def _refused(repository: Repository, words: Sequence[str], *, read_only: bool) -
         case "git" if reason := _refused_git(rest[1:], index_file="GIT_INDEX_FILE" in assigned):
             return reason
         case _:
-            written = _written(repository, rest) if read_only else None
+            written = _written(repository, directory, rest) if read_only else None
             return None if written is None else f"{written}: {_NOTHING_CHANGED}"
 
 
-def _written(repository: Repository, words: Sequence[str]) -> str | None:
-    """What the simple command `words` (from its name on) writes in the repository, as far as this guard knows
-    the command; None if nothing."""
+def _written(repository: Repository, directory: Path | None, words: Sequence[str]) -> str | None:
+    """What the simple command `words` (from its name on), run in `directory`, writes in the repository, as far
+    as this guard knows the command; None if nothing."""
     command = _run_by_uv(words)
     if not command:
         return None
     name, arguments = Path(command[0]).name, command[1:]
     named = [word for word in arguments if not word.startswith("-")]
     match name:
-        case "cp" if inside := _inside(repository, named[-1:]):
+        case "cp" if inside := _inside(repository, directory, named[-1:]):
             return f"`cp` writes {', '.join(inside)}"
-        case _ if name in _WRITERS and (inside := _inside(repository, named)):
+        case _ if name in _WRITERS and (inside := _inside(repository, directory, named)):
             return f"`{name}` writes {', '.join(inside)}"
         case "git" if (call := _git_call(arguments)) and call[0] in _CHANGES_WORKING_TREE:
             return f"`git {call[0]}` changes the working tree"
@@ -208,19 +233,23 @@ def _in_place(words: Sequence[str]) -> bool:
     )
 
 
-def _repository_files(repository: Repository, words: Sequence[str]) -> list[str]:
-    """The words that name a file of the repository outside `.checks/`, from its root."""
-    return [path for path in _inside(repository, words) if (repository.root / path).is_file()]
+def _repository_files(repository: Repository, directory: Path | None, words: Sequence[str]) -> list[str]:
+    """The words that name, in `directory`, a file of the repository outside `.checks/`, from its root."""
+    return [path for path in _inside(repository, directory, words) if (repository.root / path).is_file()]
 
 
-def _inside(repository: Repository, words: Sequence[str]) -> list[str]:
-    """The words that name a path in the repository outside `.checks/` (it need not exist), from its root; an
-    option and a word that the shell expands (`~`, `$`) name none."""
+def _inside(repository: Repository, directory: Path | None, words: Sequence[str]) -> list[str]:
+    """The words that name, in `directory`, a path in the repository outside `.checks/`, from its root; an option
+    names none, nor does a word whose path this guard cannot tell (`_located`)."""
+    located = (_located(directory, word) for word in words if not word.startswith("-"))
+    return _in_repository(repository, (path for path in located if path is not None))
+
+
+def _in_repository(repository: Repository, paths: Iterable[Path]) -> list[str]:
+    """Those of `paths` in the repository outside `.checks/` (they need not exist), from its root."""
     found: list[str] = []
-    for word in words:
-        if word.startswith(("-", "~", "$")):
-            continue
-        path = (repository.root / word).resolve()
+    for located in paths:
+        path = located.resolve()
         if path != repository.root and path.is_relative_to(repository.root):
             relative = path.relative_to(repository.root).as_posix()
             if relative != ".checks" and not relative.startswith(".checks/"):
