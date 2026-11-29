@@ -1,0 +1,14 @@
+id: package-init
+valid:
+  - |
+    """The handle core."""
+  - |
+    # a comment
+    """The handle core."""
+invalid:
+  - |
+    """The handle core."""
+    from strom._runtime.worker_handles.handle_table import HandleTable
+  - |
+    """The handle core."""
+    __all__ = ["HandleTable"]

@@ -260,7 +260,7 @@ src = [".", "src", "tools"]  # the roots of first-party imports: the default and
 [tool.ruff.lint]
 select = [
     "A", "ANN", "ASYNC", "B", "C4", "DTZ", "E", "ERA", "F", "FA", "FLY", "FURB", "G", "I", "ISC", "LOG", "PERF", "PGH",
-    "PIE", "PLE", "PTH", "Q", "RET", "RSE", "RUF", "S", "SIM", "SLOT", "T10", "TID", "UP", "W", "YTT",
+    "PIE", "PLE", "PLR1722", "PTH", "Q", "RET", "RSE", "RUF", "S", "SIM", "SLOT", "T10", "T20", "TID", "UP", "W", "YTT",
 ]
 ignore = [
     "UP046",  # explicit TypeVars on purpose: pyright infers PEP 695 type parameters of the sum tags invariant
@@ -271,7 +271,18 @@ ignore = [
 [tool.ruff.lint.flake8-builtins]
 builtins-ignorelist = ["open"]  # the opener of a worker handle (`worker_handle(open)`), as `contextlib` names it
 
+# The names banned everywhere (`TID251`). A per-file ignore can only switch the rule off, so a directory with
+# further bans has a `ruff.toml` that extends this file and states its whole list: `src/ruff.toml`, `tools/ruff.toml`.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.TypeGuard".msg = "A cast in another form (docs/decisions/typed-generated-stages.md): `TypeIs`, or evidence."
+"typing.TYPE_CHECKING".msg = "A second kind of import (docs/decisions/module-structure.md): move what makes the cycle."
+
+# `T20` (print) and `PLR1722` (exit) hold in the tools below their entry points (`tools/strom_tools/__init__.py`),
+# which the banned names of `tools/ruff.toml` do not hold for either.
 [tool.ruff.lint.per-file-ignores]
+"!tools/strom_tools/**" = ["T20"]  # the scripts, the examples and the tests print and exit
+"tools/strom_tools/commands/**" = ["T20", "TID251"]  # the entry points: one module per script
+"tools/strom_tools/hooks/dispatcher.py" = ["T20", "TID251"]  # the entry point of the hooks
 "tests/**" = [
     "S101",  # assert is how pytest checks
     "S603",  # subprocesses run sys.executable with fixed arguments

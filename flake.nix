@@ -64,6 +64,8 @@
           # times a short command over many runs (the hook command):
           py-spy
           hyperfine
+          # Searches code by its structure, rewrites a call shape across files, and checks the rules of `make lint`:
+          ast-grep
         ];
         jailed-claude = jail "jailed-claude" claude-pkg (with jail.combinators; [
           network
@@ -92,6 +94,7 @@
             gnumake
             py-spy
             hyperfine
+            ast-grep
             jailed-claude
           ] ++ pythonVersions;
           # Let uv use the python version of this flake by default:

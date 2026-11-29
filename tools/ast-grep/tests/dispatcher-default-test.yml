@@ -1,0 +1,29 @@
+id: dispatcher-default
+valid:
+  - |
+    match stage:
+        case Step():
+            pass
+        case _:
+            raise TypeError(stage)
+  - |
+    match leaf:
+        case Expand():
+            pass
+        case AsyncExpand():
+            pass
+invalid:
+  - |
+    match stage:
+        case Step():
+            pass
+        case model.Chain():
+            pass
+  - |
+    match stage:
+        case Step():
+            match stage.leaf:
+                case _:
+                    pass
+        case Loop():
+            pass

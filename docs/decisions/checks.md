@@ -10,7 +10,7 @@ lint, type, cov (the tests with `fail_under` of coverage, about a second longer 
 - The fixers are a target as well (`make fix`, on every file or on `FILES`): ruff's fixes and its formatter, and
   mdformat as the commit hook installs it.
 - The commit hook, the Claude Code hooks and `bin/rename.py` run that target and the parts of `lint` (`lint-python`,
-  which takes `FILES` and ruff's options, and `lint-docs`) instead of the tools.
+  which takes `FILES` and ruff's options and also scans with ast-grep's rules, and `lint-docs`) instead of the tools.
 
 **Rejected**
 

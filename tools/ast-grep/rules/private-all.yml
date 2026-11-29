@@ -1,0 +1,17 @@
+# docs/decisions/module-structure.md, Rejected: a second list to keep in step.
+id: private-all
+language: python
+severity: error
+message: Only the public modules have an `__all__` (`strom`, `strom.backends`, `strom.metrics`, `strom.testing`).
+files:
+  - src/strom/**
+ignores:
+  - src/strom/__init__.py
+  - src/strom/backends.py
+  - src/strom/metrics.py
+  - src/strom/testing.py
+rule:
+  any:
+    - pattern: __all__ = $LIST
+    - pattern: "__all__: $TYPE = $LIST"
+    - pattern: __all__ += $LIST

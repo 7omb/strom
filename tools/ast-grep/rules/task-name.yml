@@ -1,0 +1,15 @@
+# ARCHITECTURE.md, Conventions, Naming
+id: task-name
+language: python
+severity: error
+message: An asyncio task object is named `<what>_task`.
+rule:
+  any:
+    - pattern: $NAME = $OWNER.create_task($$$ARGS)
+    - pattern: "$NAME: $TYPE = $OWNER.create_task($$$ARGS)"
+    - pattern: $NAME = asyncio.ensure_future($$$ARGS)
+    - pattern: "$NAME: $TYPE = asyncio.ensure_future($$$ARGS)"
+constraints:
+  NAME:
+    not:
+      regex: (^|_|\.)task$

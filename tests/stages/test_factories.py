@@ -32,6 +32,7 @@ def nothing(item: int) -> list[int]:  # module-level: runs in a worker process
 
 
 async def async_nothing(item: int) -> AsyncIterator[int]:
+    # it waits once, as an async function that has no outputs yet
     await asyncio.sleep(0)
     return
     yield  # an async generator that yields nothing

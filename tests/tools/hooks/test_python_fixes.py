@@ -24,13 +24,13 @@ def test_an_edited_python_file_is_fixed_and_linted_without_the_rules_of_a_half_d
     assert make_calls(repository) == [f"fix FILES={edited} {IGNORED}", f"lint-python FILES={edited} {IGNORED}"]
 
 
-def test_what_ruff_reports_after_an_edit_blocks(repository: Repository) -> None:
+def test_what_the_linters_report_after_an_edit_blocks(repository: Repository) -> None:
     with_makefile(repository)
     edited = write(repository, "src/a.pyi", "")
     write(repository, "lint-python.fails", "src/a.pyi:1:1: E501 Line too long\n")
     result = after_edit(repository, edit(edited))
     assert isinstance(result, Block)
-    assert result.message.startswith("ruff check after the edit:\nsrc/a.pyi:1:1: E501 Line too long\nmake: *** ")
+    assert result.message.startswith("make lint-python after the edit:\nsrc/a.pyi:1:1: E501 Line too long\nmake: *** ")
 
 
 def test_a_report_of_a_file_blocks_once_while_only_its_numbers_change(repository: Repository) -> None:
@@ -75,7 +75,7 @@ def test_at_the_end_of_a_turn_every_changed_python_file_is_checked_with_all_rule
     write(repository, "lint-python.fails", "src/a.py:1:1: F401 unused\n")
     result = at_stop(repository, TurnEnded(SESSION, again=False))
     assert isinstance(result, Block)
-    assert result.message.startswith("ruff check in the changed files:\nsrc/a.py:1:1: F401 unused\n")
+    assert result.message.startswith("make lint-python in the changed files:\nsrc/a.py:1:1: F401 unused\n")
 
 
 def test_a_stop_blocks_once_per_turn_and_not_without_changed_python_files(repository: Repository) -> None:

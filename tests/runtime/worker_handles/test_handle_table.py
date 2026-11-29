@@ -94,7 +94,8 @@ def test_an_open_in_flight_at_the_mark_is_closed_by_the_close(tmp_path: Path) ->
 
     with ThreadPoolExecutor(1) as executor:
         token = executor.submit(use)
-        time.sleep(0.1)  # intentional: the open has begun (it takes 0.2 s)
+        # intentional: the open has begun (it takes 0.2 s)
+        time.sleep(0.1)
         table.mark_closed("key")
         assert token.result(WAIT_LIMIT_TIME) in journal.opens()  # admitted before the mark: goes on
     with pytest.raises(RuntimeError, match="closed"), table.use("key", "journal", journal):  # the mark stays

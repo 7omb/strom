@@ -35,12 +35,20 @@ examples:
 	$(RUN) python bin/run_examples.py $(ARGS)
 
 .PHONY: lint
-lint: lint-python lint-docs
+lint: lint-python lint-rules lint-docs
 
+# ruff, then the conventions that ruff has no rule for: ast-grep with the rules of sgconfig.yml, each with the
+# files it holds for. A line it reports wrongly gets `# ast-grep-ignore: RULE-ID` on it or on the line before.
 .PHONY: lint-python
 lint-python:
 	$(if $(python_files),ruff check $(ARGS) $(python_files))
 	$(if $(python_files),ruff format --check $(python_files))
+	$(if $(python_files),ast-grep scan $(python_files))
+
+# The test cases of those rules (tools/ast-grep/tests): code each must pass and code each must report.
+.PHONY: lint-rules
+lint-rules:
+	ast-grep test --skip-snapshot-tests
 
 .PHONY: lint-docs
 lint-docs:
@@ -94,6 +102,27 @@ mutants:
 	cd $(copy) && $(mutmut) run $(ARGS)
 	cd $(copy) && $(mutmut) results | sed -n 's/^ *\(.*\): survived$$/\1/p' \
 		| while read -r name; do $(mutmut) show "$$name"; done
+
+# Searching code by its structure (ast-grep; when to use it: docs/decisions/structural-search.md).
+# `make search PATTERN='print($$$A)'` lists the matches in the Python files, with REWRITE='log($$$A)' the diff of
+# replacing each; `make rewrite` with both writes it (then `make fix`). In a pattern `$A` is one node and `$$$A` are
+# several. FILES narrows both to files or directories, ARGS go to `ast-grep run`. `quoted` hands a variable to the
+# shell as it was typed: make would expand the `$` of a metavariable, and so would the shell in double quotes.
+# ast-grep ends with exit code 1 both for no match and for a path that does not exist, so the targets say which.
+.PHONY: search rewrite
+search rewrite: PATTERN :=
+search rewrite: REWRITE :=
+search rewrite: quoted = '$(subst ','\'',$(value $1))'
+search rewrite: structural_search = ast-grep run --lang python --pattern $(call quoted,PATTERN) \
+	$(if $(value REWRITE),--rewrite $(call quoted,REWRITE)) $(ARGS) $(if $(FILES),$(FILES),.)
+search rewrite: or_no_match = || { echo "no match, unless ast-grep reports an error above"; exit 1; }
+search:
+	$(if $(value PATTERN),,$(error usage: make search PATTERN='print($$$$$$A)' [REWRITE=...] [FILES=...]))
+	@$(structural_search) $(or_no_match)
+
+rewrite:
+	$(if $(and $(value PATTERN),$(value REWRITE)),,$(error usage: make rewrite PATTERN=... REWRITE=... [FILES=...]))
+	@$(structural_search) --update-all $(or_no_match)
 
 .PHONY: build
 build:

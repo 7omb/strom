@@ -1,0 +1,10 @@
+id: task-name
+valid:
+  - consumer_task = asyncio.create_task(read(pools))
+  - self._close_task = tg.create_task(self._close())
+  - "task: asyncio.Task[None] = loop.create_task(main())"
+  - tasks = [tg.create_task(step()) for step in steps]
+invalid:
+  - consumer = asyncio.create_task(read(pools))
+  - closing = asyncio.ensure_future(backend.close_handle(key))
+  - "running: asyncio.Task[int] = tg.create_task(run())"

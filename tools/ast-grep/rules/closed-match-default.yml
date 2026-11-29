@@ -1,0 +1,20 @@
+# docs/decisions/pyright-strict.md: a match on a closed union names every kind, so that the checkers report a new one.
+id: closed-match-default
+language: python
+severity: error
+message: A match on the kinds of leaves names every kind, without `case _:`.
+files:
+  - src/strom/**
+rule:
+  kind: match_statement
+  all:
+    - has:
+        kind: block
+        has:
+          kind: case_clause
+          regex: ^case (\w+\.)?(Expand|AsyncExpand)\(
+    - has:
+        kind: block
+        has:
+          kind: case_clause
+          regex: '^case _:'

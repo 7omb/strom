@@ -1,0 +1,33 @@
+id: dispatcher-order
+valid:
+  - |
+    match stage:
+        case Step():
+            pass
+        case model.Chain():
+            pass
+        case Loop():
+            pass
+        case _:
+            pass
+  - |
+    match leaf:
+        case Expand(resource=None):
+            pass
+        case Expand() | AsyncExpand():
+            pass
+invalid:
+  - |
+    match stage:
+        case Chain():
+            pass
+        case Step():
+            pass
+  - |
+    match stage:
+        case Step():
+            pass
+        case Loop():
+            pass
+        case model.Gather():
+            pass

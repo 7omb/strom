@@ -1,0 +1,7 @@
+id: queue-name
+valid:
+  - inq = asyncio.Queue[int](maxsize=1)
+  - "left_q: asyncio.Queue[int] = asyncio.Queue()"
+invalid:
+  - items = asyncio.Queue[int](maxsize=1)
+  - "queue: asyncio.Queue[int] = asyncio.Queue()"

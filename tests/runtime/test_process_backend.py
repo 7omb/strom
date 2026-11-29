@@ -36,7 +36,8 @@ def pid_once_released(release: Path, handle: str, item: int) -> list[int]:
     """`pid_with`, once the file `release` exists (up to `WAIT_LIMIT_TIME`): its worker is busy meanwhile."""
     deadline = time.monotonic() + WAIT_LIMIT_TIME
     while not release.exists() and time.monotonic() < deadline:
-        time.sleep(0.005)  # intentional: polls for the file the test creates
+        # intentional: polls for the file the test creates
+        time.sleep(0.005)
     return [os.getpid()]
 
 
@@ -58,7 +59,8 @@ def close_the_pipe_and_stay(stay_time: float) -> int:
     """Closes every file of its process but the standard streams (as code that makes a daemon of its process
     does), its end of the pipe among them, and lives on for `stay_time`."""
     os.closerange(3, 4096)
-    time.sleep(stay_time)  # intentional: a worker that lost its pipe and does not end by itself
+    # intentional: a worker that lost its pipe and does not end by itself
+    time.sleep(stay_time)
     return os.getpid()
 
 
@@ -126,6 +128,7 @@ async def opened(journal: Journal, num: int) -> None:
     processes)."""
     async with asyncio.timeout(WAIT_LIMIT_TIME):
         while len(journal.opens()) < num:
+            # polls: the opens happen in other processes, which set no event of this one
             await asyncio.sleep(0.005)
 
 
@@ -156,14 +159,15 @@ async def test_a_busy_worker_closes_its_handle_after_the_call_it_runs(
 ) -> None:
     handle = handle_of(journal)
     release = tmp_path / "release"
-    running = asyncio.ensure_future(run_using(backend, handle, partial(pid_once_released, release), 0))
+    running_task = asyncio.ensure_future(run_using(backend, handle, partial(pid_once_released, release), 0))
     await opened(journal, 1)  # the call runs
-    closing = asyncio.ensure_future(backend.close_handle(handle.key))
-    await asyncio.sleep(0.05)  # intentional: a close that did not wait for the call would be done by now
-    assert not closing.done() and journal.closes() == []
+    closing_task = asyncio.ensure_future(backend.close_handle(handle.key))
+    # intentional: a close that did not wait for the call would be done by now
+    await asyncio.sleep(0.05)
+    assert not closing_task.done() and journal.closes() == []
     release.touch()
-    await asyncio.wait_for(closing, WAIT_LIMIT_TIME)
-    assert (await running)[0] in journal.pids()
+    await asyncio.wait_for(closing_task, WAIT_LIMIT_TIME)
+    assert (await running_task)[0] in journal.pids()
     assert journal.closes() == journal.opens()
 
 
@@ -202,13 +206,13 @@ async def test_a_crashed_worker_fails_its_call_and_is_replaced_while_the_other_g
 ) -> None:
     handle = handle_of(journal)
     release = tmp_path / "release"
-    other = asyncio.ensure_future(run_using(backend, handle, partial(pid_once_released, release), 0))
+    other_task = asyncio.ensure_future(run_using(backend, handle, partial(pid_once_released, release), 0))
     await opened(journal, 1)  # the other worker runs its call
     with pytest.raises(BrokenProcessPool):
         await backend.run(exit_worker, 0)
     replaced = await backend.run(pid, 0)  # the same pool thread, a new process
     release.touch()
-    (survivor,) = await other
+    (survivor,) = await other_task
     assert replaced != survivor and survivor in journal.pids()
 
 
@@ -226,6 +230,7 @@ async def ended(process: int) -> None:
     """Returns once the process has ended. Polls every 5 ms (intentional: the state of another process)."""
     async with asyncio.timeout(WAIT_LIMIT_TIME):
         while not has_ended(process):
+            # polls: the end of a process that is no child of this one sets no event
             await asyncio.sleep(0.005)
 
 
@@ -281,14 +286,16 @@ async def test_a_cancelled_call_that_waits_for_a_worker_never_starts(
     one_worker: ProcessBackend, journal: Journal, tmp_path: Path
 ) -> None:
     release, log = tmp_path / "release", tmp_path / "ran.log"
-    first = asyncio.ensure_future(run_using(one_worker, handle_of(journal), partial(pid_once_released, release), 0))
-    second = asyncio.ensure_future(one_worker.run(partial(logged_pid, log), 2))  # waits in this process
+    first_task = asyncio.ensure_future(
+        run_using(one_worker, handle_of(journal), partial(pid_once_released, release), 0)
+    )
+    second_task = asyncio.ensure_future(one_worker.run(partial(logged_pid, log), 2))  # waits in this process
     await opened(journal, 1)  # the first call runs, the second is queued behind it
-    second.cancel()
+    second_task.cancel()
     with pytest.raises(asyncio.CancelledError):
-        await second
+        await second_task
     release.touch()
-    (worker,) = await first
+    (worker,) = await first_task
     assert await one_worker.run(partial(logged_pid, log), 3) == worker
     assert log.read_text().split() == ["3"]
 
@@ -364,4 +371,5 @@ def test_the_worker_processes_of_a_backend_that_was_never_closed_end_with_the_in
     deadline = time.monotonic() + WAIT_LIMIT_TIME
     while not all(has_ended(worker) for worker in workers):
         assert time.monotonic() < deadline, "a worker process outlived its parent"
-        time.sleep(0.01)  # intentional: polls for the end of the terminated processes
+        # intentional: polls for the end of the terminated processes
+        time.sleep(0.01)

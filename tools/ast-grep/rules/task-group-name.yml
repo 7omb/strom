@@ -1,0 +1,10 @@
+# ARCHITECTURE.md, Conventions, Naming
+id: task-group-name
+language: python
+severity: error
+message: A task group is named `tg`, a nested one `inner_tg`.
+rule:
+  kind: as_pattern
+  regex: ^(asyncio\.)?TaskGroup\(
+  not:
+    regex: \bas (inner_)?tg$

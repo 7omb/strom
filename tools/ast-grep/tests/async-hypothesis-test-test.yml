@@ -1,0 +1,20 @@
+id: async-hypothesis-test
+valid:
+  - |
+    @given(st.integers())
+    def test_sync(n):
+        pass
+  - |
+    @pytest.mark.parametrize("n", [1])
+    async def test_async(n):
+        pass
+invalid:
+  - |
+    @given(st.integers())
+    async def test_async(n):
+        pass
+  - |
+    @settings(max_examples=5)
+    @hypothesis.given(st.integers())
+    async def test_async(n):
+        pass

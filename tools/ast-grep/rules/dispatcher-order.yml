@@ -1,0 +1,41 @@
+# ARCHITECTURE.md, Conventions, Naming: a dispatcher matches the kinds of stages in the order `strom._stages.model`
+# defines them. Each alternative is a clause of one kind that stands before a clause of an earlier kind.
+id: dispatcher-order
+language: python
+severity: error
+message: >-
+  A dispatcher matches the kinds of stages in the order of the model: `Step`, `FocusedStep`, `Chain`, `Join`,
+  `Route`, `Gather`, `Loop`.
+rule:
+  kind: case_clause
+  any:
+    - regex: ^case (\w+\.)?FocusedStep\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?Step\(
+    - regex: ^case (\w+\.)?Chain\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?(Step|FocusedStep)\(
+    - regex: ^case (\w+\.)?Join\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?(Step|FocusedStep|Chain)\(
+    - regex: ^case (\w+\.)?Route\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?(Step|FocusedStep|Chain|Join)\(
+    - regex: ^case (\w+\.)?Gather\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?(Step|FocusedStep|Chain|Join|Route)\(
+    - regex: ^case (\w+\.)?Loop\(
+      precedes:
+        kind: case_clause
+        stopBy: end
+        regex: ^case (\w+\.)?(Step|FocusedStep|Chain|Join|Route|Gather)\(

@@ -1,0 +1,6 @@
+id: private-all
+valid:
+  - names = ["Stage"]
+invalid:
+  - __all__ = ["Stage"]
+  - __all__ += ["Step"]

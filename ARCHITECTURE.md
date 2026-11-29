@@ -31,7 +31,7 @@ is public in one of them only; apart from `strom.testing`, they only re-export f
 | `tests/` | one test module per library module (layout: the docstring of `tests/conftest.py`) |
 | `benchmarks/benchmark.py` | pytest-benchmark benchmarks, each against a reference |
 | `examples/` | runnable examples, each a uv script with its own lock that checks its results (`bin/run_examples.py`) |
-| `tools/` | `strom_tools`, the development tools (Tools, below); tested in `tests/tools/` |
+| `tools/` | `strom_tools`, the development tools (Tools, below), tested in `tests/tools/`; the rules of ast-grep |
 | `bin/` | a script per command of the tools: checks of a change and the docs, A/B benchmarks, renames, sessions |
 | `docs/` | `decisions/`, `todo.md`, `plans/`, `research/` |
 
@@ -98,7 +98,8 @@ the conventions below, with the library's checker settings. Its guide is the pac
 - entry points: `hooks` (the handlers and their dispatcher) and `commands` (one per script); only they read arguments or
   stdin, print and exit. Below them a function takes the repository, returns data and raises `ToolError`.
 
-`tests/tools/test_structure.py` checks the imports, the layers and the wrappers (`docs/decisions/tool-package.md`).
+`tests/tools/test_structure.py` checks the imports, the layers and the wrappers (`docs/decisions/tool-package.md`); ruff
+checks what only the entry points do, by the names banned in `tools/ruff.toml` (`docs/decisions/checker-rules.md`).
 
 ## Design notes
 
@@ -190,7 +191,9 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
 - Everything is clean in mypy strict with further error codes (the library and the tools also `disallow_any_expr` and
   `warn_unreachable`), pyright (strict except the rules in `docs/decisions/pyright-strict.md`; outside the library and
   the tools also without `reportPrivateUsage` and `reportUnknownLambdaType`), ty and ruff (the rule sets in
-  `pyproject.toml`). Checker limitations: `.claude/rules/typing.md`.
+  `pyproject.toml`). A convention that is a pattern of syntax is a rule of ast-grep, checked with ruff's
+  (`tools/ast-grep/rules`: a file per rule, which states it and names its decision); this document only names such a
+  rule. Checker limitations: `.claude/rules/typing.md`.
 - A false positive of one checker gets that checker's ignore comment on its line, with a dated entry in
   `.claude/rules/typing.md`; the code keeps the shape the other two accept. No code is shaped around a checker's bug: a
   shape stays when the bug is fixed, an ignore then fails the check.
@@ -251,9 +254,8 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
   another one after what it makes of it: `first_of`, `counted`.
 - Per-kind helpers of a dispatcher: `_<dispatcher>_<kind>` with kind `step`, `focused`, `chain`, `join`, `route`,
   `gather` or `loop` (e.g. `_run_streaming_join` of `_run_streaming`): module-local, so with a `_`. Dispatchers match
-  the kinds in the order `strom._stages.model` defines them (`Step`, `FocusedStep`, `Chain`, `Join`, `Route`, `Gather`,
-  `Loop`); the liftings match every kind that holds a focus in one arm (`Focused`: `_lift_first_focused`). Private stage
-  constructors are `_make_<thing>`.
+  the kinds as the rules `dispatcher-order` and `dispatcher-default` say; the liftings match every kind that holds a
+  focus in one arm (`Focused`: `_lift_first_focused`). Private stage constructors are `_make_<thing>`.
 - Closures:
   - `item_fn`: an ItemFn; `inner_item_fn`: the ItemFn it wraps; `leaf_item_fn`: that of a focused step's leaf;
   - `run_<part>`: in the reference interpreter, the evaluator of a part; `evaluate`: its per-item function.
@@ -266,9 +268,7 @@ What the code doesn't show at a glance. The decisions in `docs/decisions/` refer
   - `step`: a `Step`; `step_id`: a `StepId`; `step_stats`: a `StepStats`;
   - `pools`: a `Pools`;
   - `fn`: the user's function;
-  - `inq`, `outq`, `left_inq`: queues, which end in `q`;
-  - `tg`: a task group; `inner_tg`: a nested one;
-  - `<what>_task`: an asyncio task object.
+  - queues, task groups and asyncio tasks: the rules `queue-name`, `task-group-name` and `task-name`.
 - Times: a point in time ends in `_at` (`started_at`), a duration in seconds in `_time` (`busy_time`). Counts start with
   `num_` (`num_items_in`); configured sizes and limits are not counts (`cpu_workers`, `concurrency`, `buffer_size`).
 - Notation: `1:1` and `1:0..n` for outputs per input.

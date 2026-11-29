@@ -58,7 +58,8 @@ async def piped(f: P.Stage[int, int], g: P.Stage[int, int], items: list[int], po
         async for out in outputs:
             found.append(out)
             for _ in range(3):
-                await asyncio.sleep(0)  # intentional: the consumer is slower than the runs
+                # intentional: the consumer is slower than the runs
+                await asyncio.sleep(0)
     return found
 
 
@@ -133,7 +134,8 @@ async def test_consumers_in_a_task_group_share_the_outputs(pools: P.Pools) -> No
     async def consume(outputs: AsyncIterator[int], mine: list[int]) -> None:
         async for out in outputs:
             mine.append(out)
-            await asyncio.sleep(0)  # lets the other consumers take outputs too
+            # lets the other consumers take outputs too
+            await asyncio.sleep(0)
 
     async with P.stream(P.stage(inc), range(60), pools) as outputs, asyncio.TaskGroup() as tg:
         for mine in taken:
@@ -155,7 +157,8 @@ async def test_a_slow_consumer_holds_the_run_back(pools: P.Pools) -> None:
 
     async with P.stream(P.stage(inc), numbers(), pools) as outputs:
         async for _ in outputs:
-            await asyncio.sleep(SATURATION_GRACE_TIME)  # intentional: time to take more inputs, if it would
+            # intentional: time to take more inputs, if it would
+            await asyncio.sleep(SATURATION_GRACE_TIME)
             num_taken = taken
             break
     # the output held, the step's output queue, the item the step waits to put, the queue of the inputs,
@@ -308,7 +311,8 @@ async def test_a_consumer_outside_the_block_gets_its_error_once_the_block_has_en
                 await asyncio.Event().wait()  # cancelled by the run's failure
             finally:
                 for _ in range(10):
-                    await asyncio.sleep(0)  # intentional: the consumer runs meanwhile and finds the run failed
+                    # intentional: the consumer runs meanwhile and finds the run failed
+                    await asyncio.sleep(0)
                 order.append("the body ended")
     async with asyncio.timeout(WAIT_LIMIT_TIME):
         with pytest.raises(RuntimeError, match="the run failed"):
@@ -323,6 +327,7 @@ async def test_cancelling_a_run_from_outside_raises_cancelled(pools: P.Pools) ->
         async with P.stream(P.stage(inc), itertools.count(), pools) as outputs:
             async for _ in outputs:
                 running.set()
+                # lets the test's task run, which cancels this one
                 await asyncio.sleep(0)
 
     task = asyncio.create_task(consume())
@@ -340,7 +345,8 @@ async def test_cancelling_a_run_while_it_starts_raises_cancelled(pools: P.Pools)
                 pass
 
     task = asyncio.create_task(consume())
-    await asyncio.sleep(0)  # intentional: the consumer enters the block and waits for the run's own task
+    # intentional: the consumer enters the block and waits for the run's own task
+    await asyncio.sleep(0)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
@@ -350,7 +356,8 @@ async def test_cancelling_a_run_while_it_starts_raises_cancelled(pools: P.Pools)
 async def test_async_inputs(pools: P.Pools) -> None:
     async def numbers() -> AsyncIterator[int]:
         for item in range(5):
-            await asyncio.sleep(0)  # an async producer waits between its items
+            # an async producer waits between its items
+            await asyncio.sleep(0)
             yield item
 
     assert sorted(await outputs_of(P.io_stage(inc, concurrency=2), numbers(), pools)) == [1, 2, 3, 4, 5]

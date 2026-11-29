@@ -1,0 +1,19 @@
+id: run-in-async-test
+valid:
+  - |
+    def test_sync():
+        assert asyncio.run(main()) == meaning(stage, [1])
+  - |
+    async def test_async(pools):
+        assert await outputs_of(stage, [1], pools) == await helpers.meaning_async(stage, [1])
+invalid:
+  - |
+    async def test_runs():
+        asyncio.run(main())
+  - |
+    async def test_reference(pools):
+        expected = meaning(stage, [1])
+  - |
+    async def test_stats(pools):
+        def inner():
+            return helpers.stats_of(stage, [1])

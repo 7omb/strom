@@ -112,6 +112,9 @@ changes the public API, **Plan** one that gets a plan (skill `plan`) before code
   the log of calls of `tests/hash_leaves.py`. Open with it: the name, because `strom.testing` is the public module of
   the test tools for users; and whether the algebra then gets a law with sorts and the check that a law holds
   (`docs/decisions/rewriting-algebra.md`, Rejected).
+- **B39. The search of ast-grep after a trial** (`docs/decisions/structural-search.md`). `make search` and
+  `make rewrite` ran in the jail on 2026-11-29. After some sessions, `bin/sessions.py tools` says whether they were
+  used, and `bin/sessions.py friction` whether a rule of `make lint-python` blocked an edit wrongly.
 
 ## Open questions for the user
 

@@ -1,0 +1,13 @@
+# The tools: the settings of `pyproject.toml` with more banned names (ruff reads the list of the nearest file only,
+# so it repeats the one of `pyproject.toml`). The per-file ignores there exempt the entry points.
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"typing.TypeGuard".msg = "A cast in another form (docs/decisions/typed-generated-stages.md): `TypeIs`, or evidence."
+"typing.TYPE_CHECKING".msg = "A second kind of import (docs/decisions/module-structure.md): move what makes the cycle."
+"argparse".msg = "Only the entry points of the tools read arguments."
+"sys.argv".msg = "Only the entry points of the tools read arguments."
+"sys.stdin".msg = "Only the entry points of the tools read stdin."
+"sys.exit".msg = "Only the entry points of the tools exit: raise `ToolError`."
+"functools.cache".msg = "Its decorator is an expression with `Any` (docs/decisions/tool-package.md): pass the value."
+"functools.lru_cache".msg = "As `functools.cache` (docs/decisions/tool-package.md): pass the value."

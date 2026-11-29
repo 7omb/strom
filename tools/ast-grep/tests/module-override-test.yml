@@ -1,0 +1,8 @@
+id: module-override
+valid:
+  - name = Stage.__module__
+invalid:
+  - Stage.__module__ = "strom"
+  - |
+    class Stage:
+        __module__ = "strom"

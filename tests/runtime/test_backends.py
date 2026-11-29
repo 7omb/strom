@@ -97,7 +97,8 @@ async def test_a_cancelled_pool_task_that_has_not_started_never_runs(name: str) 
         first_task = asyncio.create_task(backend.run(held, "first"))
         await wait_until_held()
         second_task = asyncio.create_task(backend.run(ran, "second"))
-        await asyncio.sleep(0)  # intentional: the second task submits its pool task
+        # intentional: the second task submits its pool task
+        await asyncio.sleep(0)
         second_task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await second_task
@@ -173,7 +174,8 @@ async def test_a_release_waits_for_a_running_task_whose_caller_left(name: str) -
 def threads_of(item: int) -> Iterator[tuple[int, int]]:
     """Five times the input with the thread that produced the item."""
     for _ in range(5):
-        time.sleep(0.001)  # intentional: the pool tasks of other inputs take the threads in between
+        # intentional: the pool tasks of other inputs take the threads in between
+        time.sleep(0.001)
         yield item, threading.get_ident()
 
 
@@ -233,6 +235,7 @@ async def test_closing_does_not_block_the_event_loop(name: str) -> None:
         nonlocal num_beats
         while True:
             num_beats += 1
+            # a beat per step of the loop: a close that blocked the loop would stop the beats
             await asyncio.sleep(0)
 
     backend = BACKENDS[name]()

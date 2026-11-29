@@ -1,0 +1,25 @@
+id: closed-match-default
+valid:
+  - |
+    match leaf:
+        case Expand(resource=None):
+            pass
+        case Expand() | AsyncExpand():
+            pass
+  - |
+    match stage:
+        case Step():
+            match stage.leaf:
+                case Expand():
+                    pass
+                case AsyncExpand():
+                    pass
+        case _:
+            pass
+invalid:
+  - |
+    match leaf:
+        case Expand():
+            pass
+        case _:
+            pass

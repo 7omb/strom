@@ -92,6 +92,7 @@ async def async_at_most_three(item: int) -> AsyncIterator[int]:
     """`at_most_three`, yielding to the event loop before each output so that concurrent calls
     interleave."""
     for out in at_most_three(item):
+        # yields to the event loop: without it a call would run to its end before the next one starts
         await asyncio.sleep(0)
         yield out
 
@@ -146,12 +147,14 @@ def countdown_body(stage: P.Stage[int, int]) -> P.Stage[Countdown, P.Either[Coun
 
 def slow_double(item: int) -> list[int]:
     """Sleeps briefly, so that the buffers in front of it fill up (backpressure)."""
+    # slower than the steps before it: only then do the buffers in front of it fill up
     time.sleep(0.0005)
     return [2 * item]
 
 
 async def async_inc(item: int) -> AsyncIterator[int]:
     """Yields to the event loop once, so that concurrent calls interleave."""
+    # yields to the event loop: without it a call would run to its end before the next one starts
     await asyncio.sleep(0)
     yield item + 1
 
@@ -202,12 +205,14 @@ def raising_on(kind: type[Event], step_name: str) -> Recorder:
 def pid_of(item: int) -> list[int]:
     """The process id of the pool worker running it. Sleeps 5 ms, so that concurrent calls overlap
     and spread over the pool workers, and so that a running time can be measured."""
+    # a call that returned at once would leave every input to one worker, and its running time would be about 0
     time.sleep(0.005)
     return [os.getpid()]
 
 
 def sleep_10ms(item: int) -> list[int]:
     """Takes 10 ms without using CPU: a measurable running time and a slow step (bottleneck)."""
+    # running time that the metrics can tell from 0, without the CPU a busy loop would take from other tests
     time.sleep(0.01)
     return [item]
 
@@ -259,6 +264,7 @@ class Tracker:
                 self.changed.wait_for(
                     lambda: all(self.num_active[tag] >= limit for tag, limit in group.items()), WAIT_LIMIT_TIME
                 )
+            # a call above the limit has no event to wait for: it gets this time to start, if the limit fails
             time.sleep(SATURATION_GRACE_TIME)
             gate.set()
 
@@ -337,10 +343,12 @@ class InlineBackend(StreamingBackend):
     async def run[A, B](self, fn: Callable[[A], B], arg: A, *, affinity: WorkerId | None = None) -> B:
         if self._closed:
             raise RuntimeError("the backend is closed")
+        # the pool task runs one step of the loop after it was submitted
         await asyncio.sleep(0)
         try:
             return fn(arg)
         finally:
+            # its result comes one step after that
             await asyncio.sleep(0)
 
     @override
@@ -645,7 +653,8 @@ class Journal:
 def _journaled(journal: Journal) -> Generator[str]:
     """Logs the open (or, while `failing_opens` lasts, fails it), yields a new token, logs the close."""
     if journal.open_time:
-        time.sleep(journal.open_time)  # intentional: concurrent first uses must overlap (see `Journal`)
+        # intentional: concurrent first uses must overlap (see `Journal`)
+        time.sleep(journal.open_time)
     if sum(words[0] == "failed" for words in journal.lines()) < journal.failing_opens:
         journal.log(f"failed {os.getpid()}")
         raise OpenFailure("cannot open")

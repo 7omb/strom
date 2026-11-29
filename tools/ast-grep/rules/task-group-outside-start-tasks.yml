@@ -1,0 +1,14 @@
+# docs/decisions/tasks-of-an-element.md
+id: task-group-outside-start-tasks
+language: python
+severity: error
+message: An element of a run starts its tasks through `start_tasks` (`strom._interpreters.run_context`).
+files:
+  - src/strom/**
+ignores:
+  - src/strom/_interpreters/run_context.py
+  - src/strom/_runners.py
+rule:
+  any:
+    - pattern: asyncio.TaskGroup($$$ARGS)
+    - pattern: TaskGroup($$$ARGS)

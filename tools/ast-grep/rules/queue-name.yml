@@ -1,0 +1,15 @@
+# ARCHITECTURE.md, Conventions, Naming
+id: queue-name
+language: python
+severity: error
+message: The name of a queue ends in `q` (`inq`, `outq`, `left_inq`).
+rule:
+  any:
+    - pattern: $NAME = asyncio.Queue($$$ARGS)
+    - pattern: $NAME = asyncio.Queue[$ITEM]($$$ARGS)
+    - pattern: "$NAME: $TYPE = asyncio.Queue($$$ARGS)"
+    - pattern: "$NAME: $TYPE = asyncio.Queue[$ITEM]($$$ARGS)"
+constraints:
+  NAME:
+    not:
+      regex: q$

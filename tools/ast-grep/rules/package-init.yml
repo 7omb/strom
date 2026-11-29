@@ -1,0 +1,35 @@
+# docs/decisions/module-structure.md: a name has one import path. ast-grep wants the kinds of nodes a rule
+# matches, so the rule lists the kinds of statements.
+id: package-init
+language: python
+severity: error
+message: The `__init__` of a sub-package holds only a docstring.
+files:
+  - src/strom/**/__init__.py
+ignores:
+  - src/strom/__init__.py
+rule:
+  any:
+    - kind: import_statement
+    - kind: import_from_statement
+    - kind: future_import_statement
+    - kind: function_definition
+    - kind: class_definition
+    - kind: decorated_definition
+    - kind: type_alias_statement
+    - kind: if_statement
+    - kind: try_statement
+    - kind: for_statement
+    - kind: while_statement
+    - kind: with_statement
+    - kind: match_statement
+    - kind: assert_statement
+    - kind: delete_statement
+    - kind: pass_statement
+    - kind: raise_statement
+    - kind: expression_statement
+      not:
+        has:
+          kind: string
+  inside:
+    kind: module

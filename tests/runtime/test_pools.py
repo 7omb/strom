@@ -61,7 +61,7 @@ async def test_pools_close_runs_releases_still_queued() -> None:
         run_task = asyncio.create_task(run_without_consuming(pools))
         assert await asyncio.to_thread(produced.wait, WAIT_LIMIT_TIME)
         # holds the one io thread: the run's release waits behind it
-        holding = asyncio.ensure_future(backends_of(pools).io().run(held, None))
+        holding_task = asyncio.ensure_future(backends_of(pools).io().run(held, None))
         assert await asyncio.to_thread(held_running.wait, WAIT_LIMIT_TIME)
         run_task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -69,7 +69,7 @@ async def test_pools_close_runs_releases_still_queued() -> None:
         assert closed_in == []  # the release is queued
         # intentional: `held` ends only once closing the pools has begun, which must not cancel the release
         asyncio.get_running_loop().call_later(0.05, held_may_end.set)
-    await holding
+    await holding_task
     # the release ran as queued, on the thread that holds the iterator; closing the pools waited for it
     assert [thread.name for thread in closed_in] == ["io_0"]
 
@@ -95,6 +95,7 @@ async def test_a_cancelled_close_still_shuts_the_pools_down() -> None:
     close_task = asyncio.create_task(open_and_close())
     async with asyncio.timeout(WAIT_LIMIT_TIME):
         while not (opened and opened[0].closed):  # the close has begun: it waits for `held`
+            # lets the task that opens and closes the pools run: nothing signals that its close has begun
             await asyncio.sleep(0)
     (pool_thread,) = [thread for thread in threading.enumerate() if thread.name == "io_0"]
     close_task.cancel()

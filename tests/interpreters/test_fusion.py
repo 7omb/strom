@@ -154,12 +154,14 @@ def test_runs_never_freeze_the_event_loop(run: StretchRun, longest_allowed: int)
             nonlocal longest
             while running:
                 calls.num_calls = 0
-                await asyncio.sleep(0)  # one turn per pass of the event loop
+                # one turn per pass of the event loop
+                await asyncio.sleep(0)
                 longest = max(longest, calls.num_calls)
 
         async with P.Pools.open(cpu_workers=1, io_workers=1) as pools:
             task = asyncio.create_task(other_task())
-            await asyncio.sleep(0)  # lets it start
+            # lets the other task start, so that it counts from the first call of the run
+            await asyncio.sleep(0)
             await run(calls, pools)
             running = False
             await task

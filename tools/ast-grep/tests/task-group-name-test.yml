@@ -1,0 +1,15 @@
+id: task-group-name
+valid:
+  - |
+    async with asyncio.TaskGroup() as tg:
+        pass
+  - |
+    async with TaskGroup() as inner_tg, closing(thing) as closed:
+        pass
+invalid:
+  - |
+    async with asyncio.TaskGroup() as group:
+        pass
+  - |
+    async with asyncio.TaskGroup() as outer_tg:
+        pass

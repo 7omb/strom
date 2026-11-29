@@ -104,7 +104,8 @@ def test_the_command_answers_with_the_exit_code_and_the_output(
     event = {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(edited)}}
     assert run_main(event, monkeypatch, repository) == 2
     captured = capsys.readouterr()
-    assert captured.out == "" and captured.err.startswith("ruff check after the edit:\na.py:1:1: E501 Line too long\n")
+    expected = "make lint-python after the edit:\na.py:1:1: E501 Line too long\n"
+    assert captured.out == "" and captured.err.startswith(expected)
 
     write(repository, ".claude/rules/all.md", '---\npaths:\n  - "**"\n---\nA rule.\n')
     event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "wc -l a.py"}}

@@ -1,0 +1,10 @@
+id: metrics-clock
+valid:
+  - from time import perf_counter, thread_time
+  - started_at = perf_counter()
+  - started_at = time.perf_counter()
+invalid:
+  - started_at = time.monotonic()
+  - started_at = asyncio.get_running_loop().time()
+  - from time import perf_counter, monotonic
+  - from time import time as now

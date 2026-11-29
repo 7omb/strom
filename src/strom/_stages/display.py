@@ -28,6 +28,8 @@ def settings(stage: Stage[Never, object]) -> list[str]:
         case Step():
             placement = _placement(stage.leaf)
             own = [] if placement is None else [placement]
+            # asks for one shape of a leaf, not for its kind
+            # ast-grep-ignore: closed-match-default
             match stage.leaf:
                 case Expand(fn=Using(handle_name=handle_name)):
                     own.append(f"using {handle_name}")

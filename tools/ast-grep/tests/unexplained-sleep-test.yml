@@ -1,0 +1,25 @@
+id: unexplained-sleep
+valid:
+  - |
+    async def test_polls():
+        ready = False
+        # polls for the background close, which sets no event
+        await asyncio.sleep(0.01)
+  - |
+    def slow(item):
+        while True:
+            # the second input arrives while the first one runs
+            time.sleep(0.1)
+invalid:
+  - |
+    async def test_yields():
+        await asyncio.sleep(0)
+  - |
+    async def test_polls():
+        ready = False
+        await asyncio.sleep(0.01)  # polls for the background close
+  - |
+    def slow(item):
+        """Sleeps so that the second input arrives while the first one runs."""
+        time.sleep(0.1)
+        return item

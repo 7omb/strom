@@ -139,6 +139,7 @@ class HoldingLock:
     def release(self) -> None:
         self._lock.release()
         if self.held_after == "release":
+            # intentional: the other threads get ahead (the class docstring)
             time.sleep(self.HOLD_TIME)
 
     def __enter__(self) -> None:
@@ -147,6 +148,7 @@ class HoldingLock:
     def __exit__(self, *_: object) -> None:
         self._lock.release()
         if self.held_after == "with":
+            # intentional: the other threads get ahead (the class docstring)
             time.sleep(self.HOLD_TIME)
 
 
@@ -165,6 +167,7 @@ def wait_until_idle(pool: PinningPool, num: int) -> None:
     deadline = time.monotonic() + WAIT_LIMIT_TIME
     while len(pool._idle_stateless) + len(pool._idle_stateful) != num:
         assert time.monotonic() < deadline, "the threads did not go idle"
+        # polls: the pool has no signal for a thread that went idle
         time.sleep(0.0005)
 
 
@@ -346,12 +349,12 @@ async def test_an_awaited_call_that_the_shutdown_drops_raises_runtime_error() ->
     a `CancelledError`: nobody cancelled the caller, and a task group ignores a child that ends so."""
     with pool_of(1, Workers()) as pool:
         gate, running = held(pool)  # the one thread is busy
-        waiting = asyncio.create_task(pool.run(thread_of, None), eager_start=True)  # its call is queued
-        shutdown = asyncio.create_task(asyncio.to_thread(pool.shutdown))
+        waiting_task = asyncio.create_task(pool.run(thread_of, None), eager_start=True)  # its call is queued
+        shutdown_task = asyncio.create_task(asyncio.to_thread(pool.shutdown))
         with pytest.raises(RuntimeError, match="closed"):
-            await asyncio.wait_for(waiting, WAIT_LIMIT_TIME)
+            await asyncio.wait_for(waiting_task, WAIT_LIMIT_TIME)
         gate.may_end.set()
-        await shutdown  # it waited for the running call
+        await shutdown_task  # it waited for the running call
         assert running.done()
 
 
@@ -361,14 +364,14 @@ async def test_an_awaited_call_never_runs_once_its_caller_is_cancelled_while_it_
     ran: list[str] = []
     with pool_of(1, Workers()) as pool:
         gate, running = held(pool)  # the one thread is busy
-        waiting = asyncio.create_task(pool.run(ran.append, "cancelled"), eager_start=True)  # its call is queued
-        waiting.cancel()
+        waiting_task = asyncio.create_task(pool.run(ran.append, "cancelled"), eager_start=True)  # its call is queued
+        waiting_task.cancel()
         gate.may_end.set()
         running.result(WAIT_LIMIT_TIME)
         submitted(pool, ran.append, "later").result(WAIT_LIMIT_TIME)  # behind the cancelled one, on the one thread
         assert ran == ["later"]
         with pytest.raises(asyncio.CancelledError):
-            await waiting
+            await waiting_task
 
 
 def test_the_caller_of_a_dropped_call_is_told_outside_the_pools_lock() -> None:
@@ -414,11 +417,11 @@ async def test_a_result_or_error_for_a_caller_that_left_is_discarded(fails: bool
         return thread
 
     with pool_of(1, made) as pool:
-        left = asyncio.create_task(pool.run(call, None))
+        left_task = asyncio.create_task(pool.run(call, None))
         assert await asyncio.to_thread(gate.running.wait, WAIT_LIMIT_TIME)
-        left.cancel()
+        left_task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await left
+            await left_task
         gate.may_end.set()
         # a later call on the one thread: when it comes back, the event loop has been told of the first one
         assert await asyncio.wait_for(pool.run(thread_of, None), WAIT_LIMIT_TIME) in made.ids
@@ -431,13 +434,13 @@ def test_a_result_after_its_event_loop_closed_is_discarded() -> None:
     gate = Gate()
 
     async def leave_it_running(pool: PinningPool) -> asyncio.Task[int]:
-        awaiting = asyncio.create_task(pool.run(gate, None))
+        awaiting_task = asyncio.create_task(pool.run(gate, None))
         assert await asyncio.to_thread(gate.running.wait, WAIT_LIMIT_TIME)
-        return awaiting  # not awaited: the loop's end cancels it
+        return awaiting_task  # not awaited: the loop's end cancels it
 
     with pool_of(1, made) as pool:
-        left = asyncio.run(leave_it_running(pool))
-        assert left.cancelled()
+        left_task = asyncio.run(leave_it_running(pool))
+        assert left_task.cancelled()
         gate.may_end.set()  # its result arrives at a closed loop
         assert submitted(pool, thread_of, None).result(WAIT_LIMIT_TIME) in made.ids
 

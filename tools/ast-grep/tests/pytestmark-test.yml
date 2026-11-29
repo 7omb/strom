@@ -1,0 +1,9 @@
+id: pytestmark
+valid:
+  - |
+    @pytest.mark.slow
+    def test_it():
+        pass
+invalid:
+  - pytestmark = pytest.mark.slow
+  - "pytestmark: list[pytest.MarkDecorator] = [pytest.mark.slow]"

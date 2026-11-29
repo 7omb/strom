@@ -1,4 +1,4 @@
-"""The structure of `strom_tools` as its guide states it: what it imports, its layers, its entry points."""
+"""The structure of `strom_tools` as its guide states it: what it imports, its layers, its wrappers."""
 
 import ast
 import sys
@@ -52,7 +52,6 @@ ORDER = {
     ],
 }
 """The modules of each sub-package in groups: a module imports only from the groups before its own."""
-ENTRY_POINTS = ("strom_tools.commands.", "strom_tools.hooks.dispatcher")
 SCRIPT = '''"""`strom_tools.commands.{name}` as a script; its usage: `--help`."""
 
 import sys
@@ -126,21 +125,6 @@ def test_only_processes_starts_processes() -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "os":
                 assert not node.attr.startswith(("system", "spawn", "exec", "popen", "fork")), f"{name}: os.{node.attr}"
-
-
-def test_only_the_entry_points_read_arguments_print_and_exit() -> None:
-    for name, tree in modules().items():
-        if name.startswith(ENTRY_POINTS):
-            continue
-        assert not any(imported.split(".")[0] == "argparse" for imported in imports(tree)), name
-        for node in ast.walk(tree):
-            match node:
-                case ast.Call(func=ast.Name(id="print" | "exit")):
-                    raise AssertionError(f"{name} prints or exits, line {node.lineno}")
-                case ast.Attribute(value=ast.Name(id="sys"), attr="exit" | "argv" | "stdin"):
-                    raise AssertionError(f"{name} uses sys.{node.attr}, line {node.lineno}")
-                case _:
-                    pass
 
 
 def test_every_script_is_the_wrapper_of_its_command() -> None:

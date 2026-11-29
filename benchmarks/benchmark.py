@@ -137,18 +137,21 @@ def many_as_list(item: int) -> list[list[int]]:
 
 def sleep_1ms(item: int) -> list[int]:
     """Simulated IO: 1 ms of waiting without CPU."""
+    # stands for a blocking call: its thread waits without using CPU
     time.sleep(0.001)
     return [item]
 
 
 def sleep_2ms(item: int) -> list[int]:
     """Simulated IO: 2 ms of waiting without CPU."""
+    # stands for a blocking call: its thread waits without using CPU
     time.sleep(0.002)
     return [item]
 
 
 def sleep_10ms(item: int) -> list[int]:
     """Simulated IO: 10 ms of waiting without CPU."""
+    # stands for a blocking call: its thread waits without using CPU
     time.sleep(0.01)
     return [item]
 
@@ -156,6 +159,7 @@ def sleep_10ms(item: int) -> list[int]:
 def hundred_slowly(pair: tuple[int, int]) -> Iterator[tuple[int, int]]:
     """1:100 with 0.2 ms of waiting before each output: a stage that streams emits the first early."""
     for i in range(100):
+        # the outputs come one after the other over time, so that streaming them shows in the time to the first
         time.sleep(0.0002)
         yield i, i
 
@@ -586,6 +590,7 @@ def test_streaming_fan_out(benchmark: Benchmark) -> None:
             nonlocal largest_gap_time
             last_beat_at = time.perf_counter()
             while not done:
+                # due every millisecond: a wake-up that comes later measures how long the loop was frozen
                 await asyncio.sleep(0.001)
                 beat_at = time.perf_counter()
                 largest_gap_time, last_beat_at = max(largest_gap_time, beat_at - last_beat_at), beat_at

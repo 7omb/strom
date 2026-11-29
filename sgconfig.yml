@@ -1,0 +1,6 @@
+# ast-grep: the conventions that ruff has no rule for, one rule per file (`make lint` scans with them and runs
+# their test cases; why these and no more: docs/decisions/structural-search.md).
+ruleDirs:
+  - tools/ast-grep/rules
+testConfigs:
+  - testDir: tools/ast-grep/tests

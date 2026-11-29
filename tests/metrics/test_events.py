@@ -234,7 +234,8 @@ async def fail_after_two(item: int) -> AsyncIterator[int]:
 
 async def test_a_failed_input_keeps_its_outputs_and_time() -> None:
     async def slow(item: int) -> AsyncIterator[int]:
-        await asyncio.sleep(0.01)  # the handling takes at least 10 ms: a lower bound of its recorded time
+        # the handling takes at least 10 ms: a lower bound of its recorded time
+        await asyncio.sleep(0.01)
         async for out in fail_after_two(item):
             yield out
 
@@ -296,9 +297,11 @@ async def test_a_put_cancelled_while_waiting_counts_as_blocked() -> None:
     ):
         async for _ in outputs:
             break
-        for _ in range(3):  # the step refills its output queue and waits in a put
+        for _ in range(3):
+            # steps of the loop, in which the step refills its output queue and then waits in a put
             await asyncio.sleep(0)
-        await asyncio.sleep(0.01)  # the put waits at least 10 ms; leaving the block then cancels it
+        # the put waits at least 10 ms; leaving the block then cancels it
+        await asyncio.sleep(0.01)
     (handled,) = [e for e in events if isinstance(e, InputHandled)]
     assert handled.outcome == "cancelled"
     assert 0.01 <= handled.blocked_time <= handled.ended_at - handled.started_at

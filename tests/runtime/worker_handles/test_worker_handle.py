@@ -142,7 +142,8 @@ async def test_closed_at_the_end_of_a_cancelled_block(pools: P.Pools, journal: J
     for _ in range(100):  # the close goes on, shielded, in a helper thread
         if journal.closes():
             break
-        await asyncio.sleep(0.01)  # intentional: polls for the background close
+        # intentional: polls for the background close
+        await asyncio.sleep(0.01)
     assert journal.closes() == journal.opens()
 
 
@@ -158,7 +159,8 @@ async def test_errors_of_the_closes_are_raised_as_one_group(process_pools: P.Poo
 
 
 def slow_tokens(handle: str, item: int) -> list[str]:
-    time.sleep(0.2)  # intentional: two concurrent inputs spread over both worker processes
+    # intentional: two concurrent inputs spread over both worker processes
+    time.sleep(0.2)
     return [handle]
 
 

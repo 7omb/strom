@@ -77,6 +77,7 @@ def split_in_two(countdown: Countdown) -> list[P.Either[Countdown, int]]:
 
 def jittery_neg(item: int) -> list[int]:
     """Sleeps 0-3 ms depending on the item, so that results leave a branch out of order."""
+    # a duration per item: calls that all took the same time would leave the branch in the order they came
     time.sleep(0.001 * (item % 4))
     return [-item]
 
@@ -194,13 +195,14 @@ def test_async_stage_concurrency_limit() -> None:
             with suppress(TimeoutError):  # never saturated: the assertion on `num_max_active` fails
                 async with asyncio.timeout(WAIT_LIMIT_TIME):
                     await saturated.wait()
+            # a call above the limit has no event to wait for: it gets this time to start, if the limit fails
             await asyncio.sleep(SATURATION_GRACE_TIME)
             gate.set()
 
-        release = asyncio.create_task(release_when_saturated())
+        release_task = asyncio.create_task(release_when_saturated())
         async with P.Pools.open(cpu_workers=1, io_workers=1, cpu_backend="thread") as pools:
             await outputs_of(P.async_stage(tracked, concurrency=3), range(30), pools)
-        await release
+        await release_task
 
     asyncio.run(run())
     assert num_max_active == 3
@@ -403,6 +405,7 @@ def test_gather_and_loop_take_no_inputs_beyond_their_limit_while_downstream_wait
 
     def held(item: object) -> list[object]:
         if not num_taken_when_released:
+            # holds the consumer: a run that nothing held back would take all its inputs in this time
             time.sleep(0.2)
             num_taken_when_released.append(num_taken)
         return [item]
@@ -501,9 +504,11 @@ def test_event_loop_steps_buffer_twice_the_consumers_concurrency_at_least_ten(co
             run_task = asyncio.create_task(run_fed())
             async with asyncio.timeout(WAIT_LIMIT_TIME):
                 while num_started < concurrency:
-                    await asyncio.sleep(0)  # lets the run start
+                    # lets the run start its calls: a call that started sets no event
+                    await asyncio.sleep(0)
             for _ in range(5):
-                await asyncio.sleep(0)  # lets the producer fill its queue (one pass of the loop is enough)
+                # lets the producer fill its queue (one pass of the loop is enough)
+                await asyncio.sleep(0)
             num_ahead = num_produced
             run_task.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -814,9 +819,11 @@ async def test_an_async_iterator_stopped_between_two_items_is_closed_by_its_step
     with run_error(Failure):
         async with P.stream(P.async_stage(numbers), [None], pools) as outputs:
             await anext(outputs)
-            for _ in range(100):  # steps of the loop: the step fills its queue and waits to put the next item
+            for _ in range(100):
+                # steps of the loop, in which the step fills its queue and then waits to put the next item
                 await asyncio.sleep(0)
             num_made_before = num_made
+            # one more step: a step that did not wait for room would make another item in it
             await asyncio.sleep(0)
             assert num_made == num_made_before
             tasks_of_the_run = asyncio.all_tasks()
@@ -842,7 +849,9 @@ def test_cancelling_a_run_stops_it_and_closes_the_generators(pools: P.Pools, end
         run_task = asyncio.create_task(outputs_of(endless(10) | P.io_stage(held, concurrency=2), [None], pools))
         async with asyncio.timeout(WAIT_LIMIT_TIME):
             while num_made() < in_flight:
-                await asyncio.sleep(0)  # lets the run go on
+                # lets the run go on: the items it makes set no event
+                await asyncio.sleep(0)
+        # a stage that is not blocked has no event to wait for: it gets this time to make more items
         await asyncio.sleep(SATURATION_GRACE_TIME)
         loop = asyncio.get_running_loop()
         assert isinstance(loop, TimerRecordingLoop)
@@ -971,6 +980,7 @@ def taken_by_a_waiting_run(stage: P.Stage[int, object], inputs: Iterator[int]) -
                 return False  # no output for any input
             num_quiet_steps, num_before = 0, num_taken
             while num_quiet_steps < 200 and num_taken < MOST_INPUTS_TAKEN:
+                # a step of the loop, in which the run takes inputs as far as it does without a consumer
                 await asyncio.sleep(0)
                 num_quiet_steps = num_quiet_steps + 1 if num_taken == num_before else 0
                 num_before = num_taken
@@ -1135,6 +1145,7 @@ def follow[I, O](script: ConsumerScript, stage: P.Stage[I, O], items: list[I]) -
                                 await take()
                     case Wait(num_steps):
                         for _ in range(num_steps):
+                            # the consumer of the script waits: the run goes on for a step of the loop
                             await asyncio.sleep(0)
             while script.end == "end" and not ended:
                 await take()
@@ -1142,19 +1153,20 @@ def follow[I, O](script: ConsumerScript, stage: P.Stage[I, O], items: list[I]) -
                 raise ConsumerFailure
 
     async def read_and_check(pools: P.Pools) -> Consumed[O]:
-        consumer = asyncio.create_task(read(pools))
+        consumer_task = asyncio.create_task(read(pools))
         cancel_sent = False
         if script.cancel_after is not None:
             for _ in range(script.cancel_after):
-                if consumer.done():
+                if consumer_task.done():
                     break
+                # the cancel comes after as many steps of the loop as the script says
                 await asyncio.sleep(0)
-            cancel_sent = consumer.cancel()
-        await asyncio.wait([consumer])
+            cancel_sent = consumer_task.cancel()
+        await asyncio.wait([consumer_task])
         assert asyncio.all_tasks() == {asyncio.current_task()}
         assert calls.num_running() == 0
         assert iterator_registry._PROCESS_REGISTRY.iterators == {}
-        return Consumed(outputs, ended, _exit_of(consumer), cancel_sent, calls)
+        return Consumed(outputs, ended, _exit_of(consumer_task), cancel_sent, calls)
 
     with recorded(hold_iterators=True) as calls:
         return run_inline(read_and_check)

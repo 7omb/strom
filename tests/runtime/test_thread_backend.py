@@ -42,6 +42,7 @@ def wait_until_idle(backend: ThreadBackend) -> None:
     deadline = time.monotonic() + WAIT_LIMIT_TIME
     while len(pool._idle_stateless) + len(pool._idle_stateful) != len(pool._threads):
         assert time.monotonic() < deadline, "the threads did not go idle"
+        # polls: the pool has no signal for a thread that went idle
         time.sleep(0.0005)
 
 

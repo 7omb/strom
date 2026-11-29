@@ -1,0 +1,25 @@
+# .claude/rules/tests.md. The helpers are matched by name: one imported under another name passes.
+id: run-in-async-test
+language: python
+severity: error
+message: >-
+  `asyncio.run` fails inside an async test, and `meaning`, `collect`, `stats_of` and `evaluate` call it: use
+  `helpers.meaning_async` or `outputs_of`.
+files:
+  - tests/**
+  - benchmarks/**
+rule:
+  any:
+    - pattern: asyncio.run($$$ARGS)
+    - pattern: meaning($$$ARGS)
+    - pattern: collect($$$ARGS)
+    - pattern: stats_of($$$ARGS)
+    - pattern: evaluate($$$ARGS)
+    - pattern: helpers.meaning($$$ARGS)
+    - pattern: helpers.collect($$$ARGS)
+    - pattern: helpers.stats_of($$$ARGS)
+    - pattern: testing.evaluate($$$ARGS)
+  inside:
+    kind: function_definition
+    regex: ^async\s
+    stopBy: end

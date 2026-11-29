@@ -1,0 +1,12 @@
+id: task-group-outside-start-tasks
+valid:
+  - |
+    def start(inner_tg: asyncio.TaskGroup) -> None:
+        start_tasks(tg, context, start)
+invalid:
+  - |
+    async with asyncio.TaskGroup() as inner_tg:
+        pass
+  - |
+    async with TaskGroup() as tg:
+        pass

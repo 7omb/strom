@@ -70,6 +70,7 @@ async def late_on_0(item: int) -> AsyncIterator[int]:
     after it overtakes it: a run then gives another order than the reference, which goes one by one."""
     if item == 0:
         for _ in range(20):
+            # steps of the loop in which an item taken after this one overtakes it
             await asyncio.sleep(0)
     yield item
 

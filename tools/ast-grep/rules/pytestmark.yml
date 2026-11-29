@@ -1,0 +1,11 @@
+# docs/decisions/test-layout.md, Rejected: repeated in nearly every module.
+id: pytestmark
+language: python
+severity: error
+message: A test module has no `pytestmark`; a mark stands on its test or in `pyproject.toml`.
+files:
+  - tests/**
+rule:
+  any:
+    - pattern: pytestmark = $MARKS
+    - pattern: "pytestmark: $TYPE = $MARKS"

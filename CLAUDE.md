@@ -51,16 +51,16 @@ the files they work on). Where each kind of fact lives and how the docs are main
 
 ## Commands
 
-Environment: `nix develop` (or direnv) provides Python 3.14 and 3.14t, uv, ruff, pyright, ty and nixpkgs-fmt; `.envrc`
-installs the git hooks, runs `uv sync` (the `dev` and `bench` groups) and activates `.venv`. Tool options and paths are
-in `pyproject.toml`. The checks and the fixers are defined once, as make targets: tox, the git hooks and the Claude Code
-hooks run those.
+Environment: `nix develop` (or direnv) provides Python 3.14 and 3.14t, uv, ruff, pyright, ty, ast-grep and nixpkgs-fmt;
+`.envrc` installs the git hooks, runs `uv sync` (the `dev` and `bench` groups) and activates `.venv`. Tool options and
+paths are in `pyproject.toml`. The checks and the fixers are defined once, as make targets: tox, the git hooks and the
+Claude Code hooks run those.
 
 ```
 make check                     # lint, type, cov (the tests with a coverage floor), examples
 make test | cov | test-watch   # pytest -n auto tests/ (cov: branch coverage of strom); more options: ARGS="-k …"
 uv run pytest -n auto tests/ …  # options e.g. --hypothesis-profile=ci, -k "static or no_any", --durations=15
-make lint | type               # ruff check, format --check, bin/check_docs.py | mypy, pyright, ty, the examples' types
+make lint | type               # ruff, ast-grep's rules (sgconfig.yml), bin/check_docs.py | mypy, pyright, ty, examples
 make fix [FILES="…"]           # the fixers: ruff's fixes and format, mdformat; on every file, or on the given ones
 make examples                  # bin/run_examples.py [NAME ...]: every example (a uv script), or the named ones
 make bench | bench-results     # benchmarks/benchmark.py (no xdist) | each once, results only (rules/benchmarks.md)
@@ -81,6 +81,11 @@ friction). Usage and contract: `--help`; they run with the venv's Python (`uv ru
 venv) and keep snapshots in `.checks/`; a revision `:index` is the staged state; exit code 4 means the script did not
 run (wrong arguments, an error), never an outcome. Each is a wrapper of its command in `strom_tools`, the package of the
 development tools, which also holds the Claude Code hooks (`ARCHITECTURE.md`, Tools).
+
+`make search PATTERN='print($$$A)' [REWRITE='log($$$A)'] [FILES="…"]` lists what matches a pattern of code (ast-grep:
+`$A` is one node, `$$$A` several), with `REWRITE` the diff of replacing it; `make rewrite` writes that (then
+`make fix`). For a call shape across files; it knows no scopes, so an identifier is renamed with `bin/rename.py`
+(`docs/decisions/structural-search.md`).
 
 ## Docs
 

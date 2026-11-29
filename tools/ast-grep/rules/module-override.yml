@@ -1,0 +1,11 @@
+# docs/decisions/module-structure.md, Rejected.
+id: module-override
+language: python
+severity: error
+message: No `__module__` is set to make a name look public; pydoc then notes the real module at every method.
+files:
+  - src/strom/**
+rule:
+  any:
+    - pattern: __module__ = $NAME
+    - pattern: $OWNER.__module__ = $NAME

@@ -1,0 +1,16 @@
+# docs/decisions/recorder.md: the clocks are fixed.
+id: metrics-clock
+language: python
+severity: error
+message: A run reads `time.perf_counter`, and `time.thread_time` for CPU time, not another clock.
+files:
+  - src/strom/_metrics/**
+  - src/strom/_interpreters/**
+  - src/strom/_runners.py
+rule:
+  any:
+    - pattern: time.time()
+    - pattern: time.monotonic()
+    - pattern: $LOOP.time()
+    - kind: import_from_statement
+      regex: ^from time import [^#]*\b(time|time_ns|monotonic|monotonic_ns)\b

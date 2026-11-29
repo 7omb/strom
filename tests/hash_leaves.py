@@ -166,6 +166,7 @@ class Calls:
         """Sleeps for one value in four (a digest or a hash) of the leaf with `salt`, where the calls are
         `overlapping`."""
         if self.overlapping and not mix(value, salt ^ 0x5A5A) & 3:
+            # long enough for the calls of concurrent inputs to overlap, which a call that returns at once never does
             time.sleep(0.00005)
 
 
@@ -271,6 +272,7 @@ class HashLeaf[S, T]:
     async def _asynchronously(self, calls: Calls, input_digest: Digest) -> AsyncIterator[T]:
         with self._call(calls, input_digest):
             for out in self._outputs(input_digest):
+                # an async leaf waits before each of its outputs
                 await asyncio.sleep(0)
                 yield out
 

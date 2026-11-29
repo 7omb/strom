@@ -1,0 +1,20 @@
+# docs/decisions/pyright-strict.md: `Stage` is an open class, so no checker sees a kind that a match leaves out.
+id: dispatcher-default
+language: python
+severity: error
+message: A match on the kinds of stages ends in `case _:`.
+files:
+  - src/strom/**
+rule:
+  kind: match_statement
+  has:
+    kind: block
+    has:
+      kind: case_clause
+      regex: ^case (\w+\.)?(Step|FocusedStep|Chain|Join|Route|Gather|Loop)\(
+  not:
+    has:
+      kind: block
+      has:
+        kind: case_clause
+        regex: '^case _:'

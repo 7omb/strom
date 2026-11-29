@@ -1,0 +1,16 @@
+# .claude/rules/tests.md
+id: async-hypothesis-test
+language: python
+severity: error
+message: A Hypothesis test stays sync, on `helpers.collect`, `meaning` or `stats_of`.
+files:
+  - tests/**
+rule:
+  kind: decorated_definition
+  all:
+    - has:
+        kind: decorator
+        regex: ^@(hypothesis\.)?given\b
+    - has:
+        kind: function_definition
+        regex: ^async\s

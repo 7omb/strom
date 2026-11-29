@@ -1,0 +1,14 @@
+# The library: the settings of `pyproject.toml` with more banned names (ruff reads the list of the nearest file
+# only, so it repeats the one of `pyproject.toml`). Each is an alternative that a decision rejected.
+extend = "../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"typing.TypeGuard".msg = "A cast in another form (docs/decisions/typed-generated-stages.md): `TypeIs`, or evidence."
+"typing.TYPE_CHECKING".msg = "A second kind of import (docs/decisions/module-structure.md): move what makes the cycle."
+"inspect.getsource".msg = "Hidden machinery at run time (docs/decisions/metrics-check.md)."
+"contextvars.ContextVar".msg = "Implicit state: pass the value (docs/decisions/offloading.md)."
+"multiprocessing.Queue".msg = "Its feeder thread delays a put (docs/decisions/worker-handles.md)."
+"multiprocessing.Barrier".msg = "Rejected with the signal design (docs/decisions/worker-handles.md)."
+"multiprocessing.Manager".msg = "A control thread closes off the main thread (docs/decisions/worker-handles.md)."
+"multiprocessing.connection.Listener".msg = "As `multiprocessing.Manager` (docs/decisions/worker-handles.md)."
+"pydantic".msg = "The library has no runtime dependencies (docs/decisions/validation.md)."

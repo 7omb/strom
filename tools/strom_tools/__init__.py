@@ -20,7 +20,8 @@ other (`tests/tools/test_structure.py` checks both).
                 `example_scripts`, `docs_check`, `renames`, `sessions` (Claude Code's transcripts, the
                 friction, the tool and the token usage in them), `outlines` (what a module defines, line by line)
   entry points  `hooks` (the handlers of the Claude Code hooks and their dispatcher) and `commands` (one
-                module per script). Only they read arguments or stdin, print and exit.
+                module per script). Only they read arguments or stdin, print and exit (the commands and
+                the dispatcher: ruff's banned names in `tools/ruff.toml` check it).
 
 Below the entry points a function takes the repository as a value (`Repository`, so a test passes one in a
 temporary directory), returns its outcome as data and raises `ToolError` for what it can't do.
