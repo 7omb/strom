@@ -3,15 +3,12 @@
 `route` (ArrowChoice `+++`) is a separate kind, `Route`, because a generalised `Join` would count per branch step and
 keep pending state, which a route needs neither of.
 
-- `choose`, `from_left` and `from_right` are composed by lifting (dist and undist inside the node). The branches are
-  lifted to carry the passed-through element, and nothing is kept or counted at the route.
-- The tags `Left` and `Right` are `@final` frozen dataclasses with an explicit covariant TypeVar (pyright infers PEP 695
-  ones invariant).
+- How a route is lifted: the docstring of `Route`.
+- The tags `Left` and `Right` are `@final` frozen dataclasses with an explicit covariant TypeVar, because pyright infers
+  PEP 695 ones invariant.
 - The sum type has a public name, the alias `Either[A, B]` for `Left[A] | Right[B]`, so that the signatures of `route`,
   `left`, `right`, `loop`, `tag_by` and `untag` and a user's loop body are short and name the type the guide speaks of.
   The union is the same type, so code that spells it keeps checking (U9 and U10 in `tests/test_typing.py`).
-- Routing is a `match` on the tags (`isinstance` on `Left` and `Right` is accepted).
-- `left` and `right` are `route` with `identity()`, `tag_by(pred)` makes the tags, and there is no operator.
 
 **Rejected**
 

@@ -1,6 +1,6 @@
 # Filter name
 
-The predicate filter is named `where`, the user's choice. The tests and the benchmark ids use the name too.
+The predicate filter is named `where`, the user's choice.
 
 **Rejected**
 

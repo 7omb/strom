@@ -2,7 +2,7 @@
 
 A decision file opens with one sentence that says what was chosen and why, because a reader of its first lines must get
 the decision, and 36 of 65 first sentences had over 40 words (2026-11-15). The rules are in the note
-`.claude/rules/decisions.md`, what `bin/check_docs.py` checks of them in its docstring, and the evidence in
+`.claude/rules/decisions.md`. The docstring of `bin/check_docs.py` says what it checks of them, and the evidence is in
 `docs/research/docs-writing.md` (4.2 to 4.5, 5.4, 5.5).
 
 Decided with it:
@@ -12,6 +12,9 @@ Decided with it:
 - The list under **Rejected** has no size limit, because it is read on demand.
 - A date stands only on a measurement, on an observation of a tool and on "until" under **Rejected**, because git has
   the date of a decision (2026-11-15: 190 dates in 74 files).
+- A measurement stands in its latest state, and of an earlier one only what a decision or a rejected alternative rests
+  on, because git has the earlier runs and a reader looks for what holds now (2026-11-29:
+  `docs/decisions/law-enumeration.md` held four sections of successive runs of one command).
 
 **Rejected**
 

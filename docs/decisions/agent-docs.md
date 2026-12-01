@@ -1,16 +1,16 @@
 # Agent docs
 
 Each kind of fact has one place, and an agent gets a fact when its work triggers it, because one file loaded in every
-session was mostly unused and copies drifted. The places and the rules of each are in `.claude/rules/docs.md`. A note is
-loaded by Claude Code for a file it reads or edits and by the rules hook for a path a Bash command names
-(`strom_tools.hooks.rules_loading`); the docs check keeps the notes loadable (the docstring of `bin/check_docs.py`).
+session was mostly unused and copies drifted. The places and the rules of each are in `.claude/rules/docs.md`; what
+loads a note: the docstring of `strom_tools.hooks.rules_loading`. The docs check keeps the notes loadable (the docstring
+of `bin/check_docs.py`).
 
-Measured before (sessions ac2eb2c5, 9c493011, 0837df3e):
+Measured before:
 
-- two notes of 23.5 KB that Claude Code replaced by a 2 KB preview, while the hook recorded their rules as loaded;
-- the former note `tooling` with 22 entries on about ten topics, loaded whole for eleven path patterns;
-- the one decisions file (87 KB), read 20 to 65 times per session in ranges;
-- the index agreement in five files.
+- Claude Code replaced two notes of 23.5 KB by a 2 KB preview, while the hook recorded their rules as loaded.
+- The former note `tooling` held 22 entries on about ten topics and loaded whole for eleven path patterns.
+- The one decisions file (87 KB) was read 20 to 65 times per session in ranges.
+- The index agreement stood in five files.
 
 **Rejected**
 
@@ -31,7 +31,7 @@ Measured before (sessions ac2eb2c5, 9c493011, 0837df3e):
 - a file per fact (the facts of one topic load together; more files for the same trigger)
 - a `commands` key in a note's front matter, to trigger by command words such as `tox` (Claude Code ignores it, so the
   two loaders would disagree; a path in the command covers the scripts)
-- cutting a note at the hook limit (half a rule reads as the whole rule); a budget that the dispatcher divides among
-  handlers (machinery for one handler with notes)
+- cutting a note at the hook limit (half a rule reads as the whole rule)
+- a budget that the dispatcher divides among handlers (machinery for one handler with notes)
 - Claude Code's auto memory for project knowledge (outside the repository: not versioned, not checked, not shared)
 - an overall size limit of the notes in the docs check (the hook enforces the output; the limit per note keeps a topic)

@@ -2,8 +2,7 @@
 
 What cost a session round trips (hook blocks, tool errors, rejected calls, interrupts) is logged per session in
 `.checks/friction.jsonl`, and the SessionStart hook suggests the skill `retro` once it passes thresholds. The lines of
-the log are increments (2026-11-11; the docstring of `bin/sessions.py`): a retrospective reads them with
-`bin/sessions.py friction --since-retro --details`.
+the log are increments (2026-11-11; the docstring of `bin/sessions.py`).
 
 **Rejected**
 

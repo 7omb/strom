@@ -33,7 +33,8 @@ from strom._stages.model import (
 # group is no event-loop step.
 # `fused` walks a chain's elements in one loop, recursing only into join branches. The elements are
 # held as `_Element` (any stage), so putting them back together takes casts (the library's others: one in
-# the iterator registry, `strom._runtime.iterator_registry`):
+# the iterator registry, `strom._runtime.iterator_registry`, and one in the handle table,
+# `strom._runtime.worker_handles.handle_table`):
 # adjacent elements fit because they come from one chain (checked by the tests that fusion keeps
 # the meaning, not by the type checkers).
 class _Skip(Enum):

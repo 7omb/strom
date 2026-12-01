@@ -26,8 +26,7 @@ Uncommitted changes now:
 
 `REV` below is the revision the change starts from: `HEAD` while it is uncommitted, else e.g. `main~2`; `:index` is the
 state the user staged (compare with it). For a change that starts from an uncommitted tree (the second change of a
-session), `bin/baseline.py` before its first edit prints the REV: a commit of the working tree made beside the index
-(`.claude/rules/baselines.md`).
+session), run `bin/baseline.py` before its first edit: it prints the REV (`.claude/rules/baselines.md`).
 
 ## Steps
 
@@ -36,11 +35,9 @@ session), `bin/baseline.py` before its first edit prints the REV: a commit of th
 2. **Suite**: `make check` (lint, type, tests, examples), or `uv run --frozen python bin/check.py` for one line per
    target and the full output of failures only. A test that fails or newly skips is part of the report, with its output.
 
-3. **Benchmarks**: `uv run --frozen python bin/ab.py REV . -- -k "<affected benchmarks>"` (interleaved runs; add
-   `BENCH_SCALE=0.2` for a first look, and `--cpus` where the cores differ in speed: `.claude/rules/ab-comparisons.md`).
-   Run it in the background (`run_in_background`): one benchmark group with the default 9 runs per side takes several
-   minutes, past a foreground timeout; its first lines say how long. Report the ratios with their p-values: timing
-   claims need repeated, interleaved runs, a single run is no evidence. The full `make bench` only when the user asks.
+3. **Benchmarks**: `uv run --frozen python bin/ab.py REV . -- -k "<affected benchmarks>"` in the background
+   (`CLAUDE.md`, Process), with `--cpus` where the cores differ in speed (`.claude/rules/ab-comparisons.md`). Report the
+   ratios with their p-values, because timing claims need repeated, interleaved runs: a single run is no evidence.
 
 4. **Typing**: `uv run --frozen python bin/typing_snapshot.py diff --against REV`. Every added diagnostic is a finding;
    `tests/` must get no new ty diagnostics.
@@ -55,12 +52,11 @@ session), `bin/baseline.py` before its first edit prints the REV: a commit of th
    - `... --tests-from REV` for the old tests.
    - a tool: `--replace tools/strom_tools/<module>.py ...`, with its test module instead of `-k`.
 
-   Outcomes: `caught` is the goal; `missed` means the test does not check what it claims; `hung` needs a narrower `-k`;
-   exit code 3 (no verdict) means the tests fail without the bug too. Typical bugs: a concurrency limit ±1, an end of
-   stream or a close left out, a count off by one. A failure flag shared by all runs hangs and says nothing: inject a
-   bug that a narrow `-k` can catch.
+   The outcomes and their exit codes: its `--help`. Typical bugs: a concurrency limit ±1, an end of stream or a close
+   left out, a count off by one. A failure flag shared by all runs hangs and says nothing: inject a bug that a narrow
+   `-k` can catch.
 
-7. **Read the whole diff** once as its reviewer (`git diff REV`, and the new files), before the user has to ask for it:
+7. **Read the whole diff** once as its reviewer (`git diff REV`, and the new files), before the user has to ask for it,
    with the criteria Structure, Simplicity, Consistency, Tests and Docs of the skill `review`. A change to `src/` is
    then read by the subagent `reviewer` too (a separate context, which the author's read does not replace), once per
    change: give it REV, the purpose of the change and the files to read whole. Docs that were only reworded are no scope

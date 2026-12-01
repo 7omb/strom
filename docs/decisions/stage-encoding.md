@@ -3,10 +3,8 @@
 Stages have an initial encoding: each kind is data that names its parts, and a lifting is data too, a `Focus` that the
 one task loop applies.
 
-- A step holds a `Leaf`: the user's function as data, with what it maps to and where it runs.
-- A lifted or branch step is a `FocusedStep`, a step plus a `Focus` (`split`, `merge`, `finish`). Focuses are composed
-  by lifting; unlifted steps go through `same_focus`, and `_focusing` serves the reference semantics.
-- A join holds its branches plus a `Focus` onto the pair of branch inputs (plain `product`: `same_focus`).
+What each kind holds: the docstrings of `strom._stages.model` and of `Focus` (`strom._stages.focus`); `_focusing`
+applies a focus in the reference semantics.
 
 **Rejected**
 

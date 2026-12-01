@@ -63,10 +63,9 @@ if __name__ == "__main__":
 ```
 
 A stage maps each input to zero or more outputs, so a 1:1 function yields its one result, or returns it in a list.
-`stream(stage, inputs, pools)` runs a stage on each item of `inputs`, a sync or an async iterable, and gives its outputs
-as they come, as an async iterator; what to do with them (a list, a sum, an effect per item) is the consumer's code. The
-example prints the 20 scores in the order they are done and then `total: 14960`. The user guide is the docstring of the
-`strom` module (`python -m pydoc strom`); larger examples are in `examples/`, each a uv script
+`stream(stage, inputs, pools)` runs a stage on each item of `inputs` and gives its outputs as they come. The example
+prints the 20 scores in the order they are done and then `total: 14960`. The user guide is the docstring of the `strom`
+module (`python -m pydoc strom`); larger examples are in `examples/`, each a uv script
 (`uv run --script examples/simple.py`).
 
 ## Development

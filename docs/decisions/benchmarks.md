@@ -5,8 +5,8 @@ per step is derived from two rows (see `benchmarks/benchmark.py`), because a met
 source and the run to the steps (+54% for one step). The rounds of a benchmark run on one `asyncio.Runner` with its
 pools opened on it, so that no round starts a loop.
 
-A revision that a recorded measurement is against is a tag `baseline/<date>` (2026-11-11; the list:
-`.claude/rules/benchmarks.md`), so that `bin/ab.py` can still run against it after the history was rewritten.
+A recorded measurement names the revision it is against by a tag `baseline/<date>` (2026-11-11; the list:
+`git tag -l 'baseline/*'`), so that `bin/ab.py` can still run against that revision after the history was rewritten.
 
 **Rejected**
 

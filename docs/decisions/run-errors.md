@@ -1,11 +1,14 @@
 # Run errors
 
 A failed run always raises one `ExceptionGroup` ("pipeline run failed") of the errors `failing` recorded, even of a
-single one, because a bare error for the common case leaves callers without code for the group. The errors are as raised
-(a user's own group stays whole), with the run's TaskGroup nesting removed; KeyboardInterrupt and SystemExit are
-unwrapped. This is strict like asyncio's TaskGroup, anyio and Trio >= 0.25 (Trio docs, "Designing for multiple errors").
-The block of `stream` follows the TaskGroup rules (user guide, Failures), and the outputs never end as if complete after
-a failure.
+single one, because a bare error for the common case leaves callers without code for the group. Always raising a group
+is strict like asyncio's TaskGroup, anyio and Trio >= 0.25 (Trio docs, "Designing for multiple errors").
+
+Decided with it:
+
+- The errors are as raised, with only the run's TaskGroup nesting removed, so a user's own group stays whole.
+- What else a failed run promises (KeyboardInterrupt, the block of `stream`, the end of the outputs): the user guide,
+  Failures.
 
 **Rejected**
 

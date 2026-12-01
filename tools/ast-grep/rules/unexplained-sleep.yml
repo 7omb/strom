@@ -1,4 +1,4 @@
-# .claude/rules/tests.md. The rule sees that a comment stands before the sleep, not what it says. The syntax tree
+# docs/decisions/structural-search.md. The rule sees that a comment stands before the sleep, not what it says. The syntax tree
 # has no lines, so a comment that ends the statement before, or the line that opens the block, passes as well.
 id: unexplained-sleep
 language: python

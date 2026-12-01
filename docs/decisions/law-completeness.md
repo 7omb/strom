@@ -3,40 +3,33 @@
 A test holds every equation that the enumerator of small terms finds up to size 3 against the laws and a list of
 accepted laws, because a law that is missing shows nowhere else (`tests/stages/test_law_completeness.py`).
 
-What the enumerator is: `docs/decisions/law-enumeration.md`. What to do when a test of it fails is in the docstring of
-the test module.
+What the enumerator is: `docs/decisions/law-enumeration.md`. What to do when one of the tests fails is in the docstring
+of the test module.
 
 Decided with it:
 
 - An accepted law is a `Law` as every other one, in `ACCEPTED_LAWS` beside `TERM_LAWS` in `tests/term_laws.py`, because
-  it holds for all types and stages as they do (2026-11-23). It is left out of `TERM_LAWS` because it is not fundamental
-  or is a law of a helper of the tests. The groups say which: the mirror images through `swap`, which follow from the
-  laws in three and in four steps; the laws of the fuel of a drawn loop; and what a stage without outputs absorbs, which
-  that fuel makes.
-- The test of the laws in a drawn context runs the accepted laws too (`tests/stages/test_combinators.py`), so that one
-  that is false fails there, also in the types of its variables and in what it says of its calls.
-- The accepted laws are laws of the run, not a list that its output is compared with, so that each explains itself in
-  one step and the two searches that fail for an unexplained equation do not happen. An accepted law explains later
-  equations as a found one does in the command.
-- Each accepted law is an equation that the enumeration states with ints for its type parameters, a term and the first
-  term of its class, so that one that a change of the symbols leaves behind fails.
-- A second test checks each accepted law apart: no two rewrites with the laws alone lead from one side to the other. So
-  one that a new law explains fails.
-- `LAWS` in `tests/term_laws.py` is both lists, the one definition of every law for the law tests, the first test and
-  the enumerator's command.
-- The enumerator's command explains with the accepted laws too (2026-11-23), so that it prints only what is new: up to
-  size 3 with two steps nothing, in 10 s where it took 31 s and printed the ten.
-- A third test checks the first one: with `swap | swap = identity` taken out of the laws, that equation is unexplained.
-- The run has the variables f and g, so that a `product` or a `route` of two different stages is among its terms, and
-  two steps, because with one step 13 equations up to size 3 need an entry though the laws explain them.
-- The algebra works up to the unit of a chain, `identity`, so that the test takes 7 s where it took 14 s
-  (`docs/decisions/rewriting-algebra.md`). The test runs in `make test`, where it is the slowest test. With a leaf per
-  seed for each variable it took 13 s (2026-11-25, `docs/decisions/law-enumeration.md`), and with a search that asks for
-  an observation only on a path to the goal it takes 5 s (2026-11-28, `docs/decisions/rewriting-algebra.md`).
+  it holds for all types and stages as the others do (2026-11-23). It is left out of `TERM_LAWS` because it is not
+  fundamental or is a law of a helper of the tests; the comments at the groups of `ACCEPTED_LAWS` say which.
+- The test of the laws in a drawn context runs the accepted laws too (`tests/stages/test_combinators.py`), so that an
+  accepted law that is false fails there, also one that is false in the types of its variables or in what it says of its
+  calls.
+- The accepted laws are laws of the enumerator's run, not a list that the run's output is compared with. So each
+  explains itself in one step, and the two searches that fail for an unexplained equation do not happen. An accepted law
+  explains later equations as a found one does in the command.
+- What each of the three tests checks, and what `LAWS` is, say their docstrings and names
+  (`tests/stages/test_law_completeness.py`, `tests/term_laws.py`). The first test also fails for an accepted law that a
+  change of the symbols leaves behind.
+- The enumerator's command explains with the accepted laws too (2026-11-23), so that it prints only what is new. Up to
+  size 3 with two steps it prints nothing and takes 10 s.
+- The first test runs in `make test`, where it is the slowest test (its times: Measured, and
+  `docs/decisions/rewriting-algebra.md`, Measured, the search).
 - Size 4 is read by hand when a combinator or a pure stage is added, because a law of size 4 indicates no bug that the
   smaller laws miss (Rejected, the hints).
 
-**Measured** (2026-11-22, 20 cores, four types, up to size 3 with two steps; each run once)
+**Measured** (2026-11-22)
+
+The runs were on 20 cores with four types, up to size 3 with two steps, each run once.
 
 | Run | Without the unit | With the unit |
 | -- | -- | -- |
@@ -82,18 +75,16 @@ against three selections of the law tests:
 
 **Rejected**
 
-- the test up to size 4 with stored hints (the hints): a file with a line per explained equation, the equation as the
-  command prints it and the names of its laws behind it, which the test checks by the search with those laws alone, an
-  unused hint being an error, and which an option of the command writes (`docs/research/stored-derivations.md`). The
-  test would take about 17 s where the search takes 92 s. It lost because a law of size 4 indicates no bug that the
-  smaller laws miss. Each of the three laws of size 4, `right(f) | right(g) = right(f | g)`,
-  `left(f) | right(g) = right(g) | left(f)` and `route(f, f) | untag = untag | f`, follows from laws of size 3 and less
-  for an input of either tag, a case split that the rewriting cannot make; and a test of a smaller law already runs
-  stages of any size, with a drawn term for each variable and a drawn context. What is left to a law of size 4 is code
-  that looks at two neighbouring combinators, of which fusion and the interpreters have none for routes, and bugs across
-  items, where the laws of size 4 caught no stored patch that the others miss (Measured). The price was a file of 911
-  lines, a run of the command of about 92 s after each change of the laws, the slowest test by a factor of four, and 23
-  more accepted laws to judge.
+- the test up to size 4 with stored hints (the hints): a file with a line per explained equation, which names the laws
+  of its derivation (`docs/research/stored-derivations.md`). The test would take about 17 s where the search takes 92 s.
+  It lost because a law of size 4 indicates no bug that the smaller laws miss. Each of the three laws of size 4,
+  `right(f) | right(g) = right(f | g)`, `left(f) | right(g) = right(g) | left(f)` and `route(f, f) | untag = untag | f`,
+  follows from laws of size 3 and less for an input of either tag, which is a case split that the rewriting cannot make.
+  A test of a smaller law already runs stages of any size, with a drawn term for each variable and a drawn context. Two
+  kinds of bug are left to a law of size 4. One is in code that looks at two neighbouring combinators, and fusion and
+  the interpreters have no such code for routes. The other is a bug across items, and there the laws of size 4 caught no
+  stored patch that the others miss (Measured). The price was the file, a run of the command after each change of the
+  laws, and 23 more accepted laws to judge.
 - hints up to size 3 alone (about 2 s in place of 7 s, which does not show in the wall time of the suite, for the price
   of the file)
 - the printed lines of the command compared with a list of lines (the whole run of the command in one test, and nothing

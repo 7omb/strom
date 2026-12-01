@@ -2,8 +2,8 @@
 
 A `Pools` exists only inside its `async with` block, within one event loop; closing is final, and any later use raises,
 because pools that reopened on use leaked executors nobody closed. Closing never blocks the event loop and survives a
-cancelled block, and an error of one backend's close does not stop the others (how: user guide, Resources vs.
-concurrency, and `strom._runtime.pools`).
+cancelled block, and an error of one backend's close does not stop the others (how: the docstring of `Pools.open` and
+`strom._runtime.pools`).
 
 Decided with it:
 

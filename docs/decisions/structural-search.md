@@ -20,34 +20,20 @@ Decided with it:
 - Each rule has cases that it passes and cases that it reports (`tools/ast-grep/tests`, run by `make lint`), because a
   pattern that no longer parses matches nothing and so looks like a clean scan.
 - A sleep is explained by a comment on the line before it, so that the reason stands in one place where the sleep is
-  read, and `asyncio.sleep(0)` is no exception, because a test that yields to other tasks depends on their order. The
-  rule sees the comment, not what it says, and it takes a comment that ends the statement before for one, because the
-  syntax tree has no lines.
-- The naming rules hold in the tests too, so 13 tasks of the tests got their `_task` (2026-11-29).
+  read. `asyncio.sleep(0)` is no exception, because a test that yields to other tasks depends on their order. What the
+  rule passes: `tools/ast-grep/rules/unexplained-sleep.yml`.
+- The naming rules hold in the tests too.
 - A convention that a rule checks is stated in the file of its rule, and the docs name the rule, because a second
   statement drifts from the one that is enforced.
-- A line that a rule reports wrongly carries `# ast-grep-ignore: RULE` on the line before, with its reason above: the
-  match on one shape of a leaf in `strom._stages.display` is the first one.
+- A line that a rule reports wrongly carries `# ast-grep-ignore: RULE` on the line before, with its reason above.
 - Whether the search stays is decided by its use, which the task B39 in `docs/todo.md` looks at.
 
 **Measured**
 
-2026-11-29, ast-grep 0.51.0, each rule over `src`, `tests`, `tools`, `benchmarks` and `examples` before any fix; the
-sleeps in `tests` and `benchmarks` only.
+2026-11-29, ast-grep 0.51.0, each rule over `src`, `tests`, `tools`, `benchmarks` and `examples` before any fix.
 
-| Rule | Hits |
-| -- | -- |
-| `unexplained-sleep` | 56 |
-| `task-name` | 13 |
-| `run-in-async-test` | 0 |
-| `async-hypothesis-test` | 0 |
-| `queue-name` | 0 |
-| `task-group-name` | 0 |
-| `dispatcher-order` | 0 |
-| `closed-match-default` | 1 |
-
-The other seven rules, which came from a search of the decisions, had no hit: `package-init`, `private-all`,
-`module-override`, `task-group-outside-start-tasks`, `dispatcher-default`, `metrics-clock` and `pytestmark`.
+`unexplained-sleep` reported 56 sleeps, `task-name` 13 tasks of the tests and `closed-match-default` 1 match; the other
+twelve rules reported nothing.
 
 **Rejected**
 

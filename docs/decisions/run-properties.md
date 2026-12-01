@@ -8,16 +8,14 @@ Decided with it:
 - The leaves record their calls (`Calls` in `tests/hash_leaves.py`), so that a test can state three laws
   (`tests/interpreters/test_streaming.py`): a run makes the calls of the reference semantics, a leaf has at most
   `concurrency` calls at a time, and a pipeline stops taking inputs while its consumer waits.
-- The record is a log of call events per leaf that a call only appends to, added up when it is read (`totals_of` in
-  `tests/hash_leaves.py`), so that recording holds no lock and makes no call wait for a call of another leaf. The order
-  of the events of a leaf is the order of its calls, so the most calls at one time is exact.
+- The record holds no lock, so that recording makes no call wait for a call of another leaf (how: the docstring of
+  `Calls`).
 - These tests run on `helpers.InlineBackend` too, which runs a pool task on the event loop, because a run without
   threads is a function of its example and a failing one fails again when Hypothesis shrinks it. Only the thread pools
   let the calls of a pool leaf overlap, so the laws of the outputs, the calls and the concurrency run on both.
 - The consumer of a run follows a script that Hypothesis draws (`ConsumerScript` in
-  `tests/interpreters/test_streaming.py`): it takes outputs and waits, then reads to the end, leaves the block or fails,
-  or is cancelled from outside, because the fixed consumers of the dedicated tests are cancelled only where their author
-  thought of it.
+  `tests/interpreters/test_streaming.py`), because the fixed consumers of the dedicated tests are cancelled only where
+  their author thought of it.
 - What a script checks is stated at the end of the block of `stream`, before the pools are closed, because closing the
   pools closes what a run left.
 - The law of the calls holds for runs that succeed, because the reference semantics stops at the first failure, and a

@@ -75,11 +75,11 @@ Factories: what a function is used for and where it runs (the prefix):
     io_stage       blocking IO, "io" pool
     cpu_stage      CPU-bound, "cpu" pool
   * A pool task is one call submitted to a pool. io_stage streams the items of an iterator as they
-    come and keeps the iterator on the thread that opened it (so fn may use thread-bound objects, such
-    as a sqlite3 connection it opens); cpu_stage collects all items of fn(item), so they arrive
-    together (how many pool tasks each takes: Resources vs. concurrency). With the "process" backend,
-    fn must be a top-level function and the items picklable, and a script needs an
-    `if __name__ == "__main__":` guard: the pool workers import its module (see Backends).
+    come and keeps the iterator on the thread that opened it, so fn may use thread-bound objects, such
+    as a sqlite3 connection it opens. cpu_stage collects all items of fn(item), so they arrive
+    together. How many pool tasks each takes: `help(strom.io_stage)`, `help(strom.cpu_stage)`. With the
+    "process" backend, fn must be a top-level function and the items picklable, and a script needs an
+    `if __name__ == "__main__":` guard, because the pool workers import its module (see Backends).
   * Event-loop factories without a prefix and their special cases where(pred) (keeps the items for
     which pred is true), flatten() (unpacks iterable items) and identity() (x -> x) must not block.
   * Setup and teardown for blocking functions (a connection pool, a client, a model): worker handles,
@@ -90,14 +90,15 @@ Writing functions:
     type O per input of type I). A 1:1 function yields its one result
     (`def inc(x: int) -> Iterator[int]: yield x + 1`); a lambda, which cannot yield, returns a
     one-item list (`stage(lambda x: [x + 1])`); a function for an effect only returns nothing (`[]`).
-  * For io_stage the form matters: a blocking 1:1 function returns a one-item list (`return [row]`, one
-    pool task per input; a generator takes a second one to find its end), and a function that has all
-    its items at hand returns them as a list (`return cursor.fetchall()`) rather than yielding them.
+  * For io_stage the form matters. A blocking 1:1 function returns a one-item list (`return [row]`):
+    that takes one pool task per input, while a generator takes a second one to find its end. A
+    function that has all its items at hand returns them as a list (`return cursor.fetchall()`)
+    rather than yielding them.
 
 Concurrency:
-  * `concurrency` of a step = max number of its input items in flight at once: an input is in
-    flight from the step taking it until its last output is put (default 1: one at a time). It holds
-    per occurrence of the step in a pipeline: a step used at two places has the limit at each.
+  * `concurrency` of a step = max number of its input items in flight at once (default 1: one at a
+    time). An input is in flight from the step taking it until its last output is put. The limit
+    holds per occurrence of the step in a pipeline: a step used at two places has the limit at each.
   * Pools are shared: ONE pool per resource ("io", "cpu") per `Pools`, no matter how many steps use
     it. Their sizes bound total resource use.
 
@@ -170,16 +171,19 @@ Worker handles: setup and teardown for blocking functions (a connection pool, a 
     -> Iterator[Row]` gets the handle first. It means `with engine_of() as h: fn(h, item)` per input,
     which is what the reference semantics, the event loop and `FromExecutor` do. On `Threads` and
     `Processes` a run shares one handle per process instead: one in the event loop's process for its
-    threads ("io" and "cpu"), one in each worker process; it opens on its first use there (in a pool
-    worker, never on the event loop) and is shared by every stage, thread and run using it.
+    threads ("io" and "cpu"), one in each worker process. The handle of a process opens on its first
+    use there (in a pool worker, never on the event loop) and is shared by every stage, thread and
+    run using it.
   * At the end of its block the handle is closed in every process that opened it, after the uses in
-    flight there; the block waits for that without blocking the event loop. Build the stages inside the
-    block, from the handle (a use after the block fails); two blocks of one opener are two handles.
+    flight there; the block waits for that without blocking the event loop. Build the stages inside
+    the block, from the handle: a use after the block fails. Two blocks of one opener are two
+    handles.
   * Shared by inputs and threads at once, a handle must be thread-safe and survive an input's error:
-    pools, engines and clients are; a model if its library allows concurrent calls. What one input needs
-    to itself, a connection, `fn` checks out from the handle per input (`with engine.connect() as conn:`).
-  * On processes the opener (a top-level function, or a partial of one) is pickled, never the handle:
-    each worker process opens its own (SQLAlchemy engines neither pickle nor survive `fork`).
+    pools, engines and clients are; a model if its library allows concurrent calls. `fn` checks out
+    what one input needs to itself, a connection, from the handle per input
+    (`with engine.connect() as conn:`).
+  * On processes the opener (a top-level function, or a partial of one) is pickled, never the handle
+    (SQLAlchemy engines neither pickle nor survive `fork`).
   * Connection pools as worker handles (SQLAlchemy, psycopg's pool; for a driver without a pool, such
     as sqlite3, a small thread-safe pool of your own with `check_same_thread=False`):
         @contextmanager
@@ -195,14 +199,14 @@ Worker handles: setup and teardown for blocking functions (a connection pool, a 
                 conn.execute(INSERT, row._asdict())
             yield row.id                  # emitted after the commit
     - No checkout may wait: a waiting checkout blocks a pool thread. A pool that grows on demand never
-      waits; a bounded one lends at least the sum of the `concurrency` of the steps using it, over the
+      waits; a bounded one must lend at least the sum of the `concurrency` of the steps using it, over the
       runs at the same time (`pool_size=1` suffices in a "cpu" worker process running one call at once).
-    - A transaction per input, in `fn`, outputs after the commit: a SQLAlchemy `Connection` begins a
-      transaction on its first statement (also a read) and rolls it back when it closes uncommitted.
+    - Use a transaction per input, in `fn`, and emit the outputs after the commit: a SQLAlchemy
+      `Connection` begins a transaction on its first statement (also a read) and rolls it back when it
+      closes uncommitted.
     - A pooled connection moves between threads from one input to the next (made by one thread, checked
       out by another, closed by a third): drivers with DB-API `threadsafety` 2 (psycopg, oracledb) and
-      sqlite3 with `check_same_thread=False` (SQLAlchemy's default for SQLite) allow it. Within one input
-      it stays put: an io_stage runs all items of an iterator on the thread that opened it.
+      sqlite3 with `check_same_thread=False` (SQLAlchemy's default for SQLite) allow it.
     - Bound every wait: `sqlite3.connect(timeout=...)`, `statement_timeout`, `pool_timeout`.
 
 3. Reference
@@ -233,56 +237,38 @@ Resources vs. concurrency:
   * `concurrency` of a step (see Quick start) also holds inside `product` and `route` branches and
     the bodies of `gather` and `loop`.
   * Event-loop steps without `async` (stage, where, flatten, identity, duplicate) never wait while
-    handling an item, so they have no concurrency and no buffer setting: consecutive ones run as ONE
-    step (see Fusion), and an output queue of such a step holds twice the concurrency of the part
-    that takes its outputs (the next step; 1 for `product`, `route`, `gather`, `loop` and the
-    consumer of a run), but never less than the default `buffer_size`. The queue of a run's inputs is
-    sized the same way, for the stage's first step.
-  * `product(f, g)` splits each pair and streams the parts through f and g as two independent
-    streams, joined per input: both branches work at the same time, each step with its own
-    concurrency; `product` itself has none. `route(f, g)` streams each input through one of
-    its branches, likewise. A route takes its inputs one by one: while the queue into an input's
-    branch is full (`buffer_size`), the inputs behind it wait, also those for the other branch.
-  * `gather(f)` and `loop(f)` take their inputs one by one and have a `concurrency` of their own:
-    the max number of inputs in flight, a gather's from taking it until its list is put, a
-    loop's until f holds no item of it any more. It bounds the lists a gather keeps and the items
-    a loop feeds back (only those of its inputs in flight; the newest item enters f first). Feeding
-    back never waits, so the loop cannot block itself.
+    handling an item, so they have no concurrency and no buffer setting.
+  * `product(f, g)` and `route(f, g)` have no concurrency themselves. A route takes its inputs one
+    by one: while the queue into an input's branch is full (`buffer_size`), the inputs behind it
+    wait, also those for the other branch.
+  * `gather(f)` and `loop(f)` have a `concurrency` of their own: the max number of inputs in flight
+    (see their docstrings). It bounds the lists a gather keeps and the items a loop feeds back (only
+    those of its inputs in flight), but f emitting more than one `Left` per input on average makes
+    them grow without bound.
   * A step's task receives its input item first and only then submits to the pool, so idle
     tasks never occupy pool capacity.
-  * Pool tasks: io_stage takes one per item of an iterator (the first also calls fn) and one finding
-    the end, all on the thread that opened it; a list or a tuple has nothing to stream and comes
-    whole, in the one pool task that calls fn. cpu_stage takes one per input, for all items of
-    fn(item).
-  * Use a `Pools` within one event loop; several runs at once in it share its pools. At the end of
-    the `Pools.open` or `Pools.open_on` block, each backend closes without blocking the event loop, also
-    when the block is cancelled: the built-in ones cancel pool tasks not yet started and wait for
-    running ones, in a thread.
+  * Use a `Pools` within one event loop; several runs at once in it share its pools. How the pools
+    close at the end of their block: `help(strom.Pools.open)`.
 
 Metrics (`help(strom.metrics)`):
-  * stream(..., recorder=...) passes the events of a run to a recorder, a function of an event. Without
-    one (the default) nothing is measured: no clock is read and no event is created (checked once per run).
-  * `strom.metrics.StatsRecorder` aggregates ONE run into statistics (`recorder.stats()` after the run: a
-    printable table, a row per step occurrence), and `diagnose(stats)` derives hints from them (the step
-    that limits throughput, pool tasks waiting). The events, for a recorder of your own: see there.
+  * stream(..., recorder=...) passes the events of a run to a recorder: `strom.metrics.StatsRecorder`
+    gives the statistics of a run, and `diagnose(stats)` hints from them.
 
 Fusion (streaming runs; an optimisation that keeps the meaning):
   * Consecutive event-loop steps, also lifted ones and inside `product` and `route` branches, run
     as ONE step, a group named by their chain (e.g. `dup | neg`), with no task and no queue between
     them. Steps that wait, `product` and `route` are boundaries.
-  * A group is reported as that one step: one occurrence in the metrics (one `StepId`, one
-    position), and its errors are noted with its name ("in stage 'dup | neg'"); the traceback
-    shows the function that failed.
+  * A group is reported as that one step: one occurrence in the metrics, and its errors are noted
+    with its name ("in stage 'dup | neg'"); the traceback shows the function that failed.
   * A group whose steps drop many items (e.g. a filter after a 1:n step) regularly lets other
     tasks run.
 
 Order:
   * Outputs are a bag: no order is promised in general. With concurrency=1 for every step, the
     output order is that of a sequential, depth-first evaluation (per input, in the order of
-    `inputs`) - this is tested -
-    except that `product` emits the pairs of one input as the results of its branches arrive,
-    `route` the outputs of its two branches as they arrive, `gather` the lists as their inputs
-    complete, and `loop` the outputs as they leave its body.
+    `inputs`), except that `product` emits the pairs of one input as the results of its branches
+    arrive, `route` the outputs of its two branches as they arrive, `gather` the lists as their
+    inputs complete, and `loop` the outputs as they leave its body.
 
 Failures (see Quick start for handling them):
   * The block of `stream` is the run's scope, as the block of an asyncio TaskGroup is: a failure
@@ -298,24 +284,20 @@ Failures (see Quick start for handling them):
   * Consume the outputs inside the block, in its task or in tasks of a TaskGroup inside it (however
     deeply nested): they are cancelled with the run. A consumer outside it gets RuntimeError once the
     block of a failed run has ended, and so does any use of the outputs after the block.
-  * Pool tasks of a failed run that have not started yet do not start: on threads from the moment the
-    failing function raised; on processes one that a worker takes before the failure has reached the
-    event loop may still start. Pool tasks already running finish (threads cannot be interrupted,
+  * Pool tasks of a failed run that have not started yet do not start (on processes one may still
+    start just after the failure). Pool tasks already running finish (threads cannot be interrupted,
     processes are not killed). Other backends: see Backends.
   * Generators of stage functions are closed as soon as their consumer stops (not `inputs`, which
-    belongs to the caller). io_stage closes those its run left (stopped early, or opened by a pool task
-    after its step was cancelled) at the run's end, on the thread that opened them, after the pool
-    task still running there, without waiting (errors of those closes are ignored); closing the pools
-    runs such closes that are still queued.
+    belongs to the caller). io_stage closes those its run left at the run's end, on the thread that
+    opened them. The run's end does not wait for these closes, and their errors are ignored (how:
+    `help(strom.backends)`).
   * A worker process that crashes fails the pool task it ran (`BrokenProcessPool`, which ends the run)
     and is replaced for the next one; the other workers go on. One that ended while idle (killed, or
     interrupted with Ctrl-C) fails nothing: its next pool task starts another process.
-  * Worker handles survive an input's error (other inputs share them; the input's own `with` blocks,
-    its connection and transaction, exit with it). A failing opener fails its input, with the note
-    "opening its handle (<name>)", and the next use opens again; a use after the block fails its input
-    ("worker handle '<name>' is closed"). The errors of the closes at the block's end are raised there
-    as ONE ExceptionGroup, a note per process (chained to an error of the block's body); `__exit__` gets
-    no error, as the block may have outlived several runs. A crashed process's handle died with it.
+  * Worker handles (see By task): a failing opener fails its input, with the note "opening its handle
+    (<name>)", and the next use opens again. The errors of the closes at the block's end are raised
+    there as ONE ExceptionGroup (chained to an error of the block's body; `help(strom.worker_handle)`).
+    A crashed process's handle died with it.
   * Pool tasks run at most once: a backend never retries a function.
 
 From sync code (scripts, tools, notebooks without top-level `await`):
@@ -333,11 +315,8 @@ From sync code (scripts, tools, notebooks without top-level `await`):
     A `Pools` belongs to one event loop: not to several `asyncio.run` calls.
 
 Testing (`help(strom.testing)`):
-  * evaluate(stage, inputs): the reference semantics, sequential and deterministic; bag(items) compares
-    outputs without order (each item as a whole: sort the list of a `gather` in a following stage first);
-    `await check_against_reference(stage, inputs, pools)` compares a run with `evaluate`; check_backend /
-    check_streaming_backend check a backend of your own.
-  * A failed run raises `RunFailed`: `pytest.raises(RunFailed)`, or `pytest.RaisesGroup` for its errors.
+  * evaluate (the reference semantics), bag (outputs compared without order), check_against_reference
+    (a run compared with `evaluate`), check_backend / check_streaming_backend (a backend of your own).
 
 Backends: what runs the pool of a resource, one per resource and `Pools`, created on first use.
   `Pools.open(cpu_workers=..., io_workers=..., cpu_backend=...)` is short for
@@ -347,16 +326,15 @@ Backends: what runs the pool of a resource, one per resource and `Pools`, create
                  (python3.14t), `Pools.open` warns otherwise (`Pools.open_on` takes the choice as made)
   `PoolConfig(cpu=..., io=...)` (the type of `pools.config`) holds a backend config per resource, a
   callable that creates the backend:
-    Threads(workers=n)            threads of this interpreter; "cpu" or "io"
-    Processes(workers=n)          processes; "cpu" only
+    Threads(workers=n)            "cpu" or "io"
+    Processes(workers=n)          "cpu" only
     FromExecutor(factory=f)       any `concurrent.futures.Executor` f() creates (InterpreterPoolExecutor,
-                                  Dask's `client.get_executor`, ...); "cpu" only; replaced by a new f()
-                                  when it breaks (`BrokenExecutor`), shut down when the pools close
+                                  Dask's `client.get_executor`, ...); "cpu" only; when it breaks and how
+                                  it closes: `help(strom.FromExecutor)`
     a backend of your own         any callable returning a `strom.backends.Backend` (see there), e.g. one
                                   of remote workers; "io" needs a `StreamingBackend`; check it with
                                   `strom.testing.check_backend` (`check_streaming_backend`)
-  "io" streams iterators that stay in the pool worker that opened them, so it takes only a backend
-  that routes calls to that worker (the type checker rejects `io=Processes(...)`). How they differ:
+  How they differ:
                          Threads              Processes               FromExecutor           of your own
     io_stage             yes: an iterator     no (type error)         no (type error)        if it routes the
                          stays on its thread                                                 calls

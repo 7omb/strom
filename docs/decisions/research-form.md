@@ -5,9 +5,10 @@ because the notes before had their recommendation after 200 lines and no URL (20
 the skill `research`, those of a report in the definition of the subagent `researcher` (`.claude/agents/researcher.md`);
 the evidence is in `docs/research/docs-writing.md` (2.1 to 2.6).
 
+Decided with it:
+
 - A pinpoint into the source is the mark of having read it, so a lesser read is said at the claim.
 - A design with signatures or pseudo-code belongs in a plan, because a snapshot cannot follow the code.
-- The notes written before stay as they are.
 
 **Rejected**
 

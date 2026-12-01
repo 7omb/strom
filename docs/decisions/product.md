@@ -2,9 +2,9 @@
 
 `product` takes any two stages and runs them as two independent streams, joined per input by sequence numbers
 (`lift_sequenced`), because `first(f) | second(g)` has the latency of f plus that of g. Every branch step is counted,
-with one count per branch: a branch's results of an input are kept only while the other branch is not done with it. Each
-pair is merged when it can be put, so in flight are the output queue's capacity and one pair (`ARCHITECTURE.md`,
-Concurrency and pools).
+with one count per branch, so that a branch's results of an input are kept only while the other branch is not done with
+it. Each pair is merged when it can be put, so in flight are the output queue's capacity and one pair (a comment in
+`strom._interpreters.streaming`).
 
 **Rejected**
 

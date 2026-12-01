@@ -15,6 +15,9 @@ Why this form: `docs/decisions/decision-form.md`. `bin/check_docs.py` checks it;
   looked up by name and has rejected alternatives gets a file.
 - Measurements stand under **Measured**, dated: a line with the setup, then a table of short cells or a sentence per
   measurement. The conclusion is a sentence of the lead.
+- A measurement stands once, in its latest state: a newer run of the same setup replaces the older one and its table. Of
+  an earlier state, a sentence keeps what a decision or a rejected alternative rests on, such as the result that made an
+  alternative lose.
 - Under **Rejected** each alternative is a bullet that reads without the one above it and says why it lost, not what
   something was called before. The reason ends the bullet in parentheses, or follows a parenthesis and a colon:
   "alternative (when): why". An alternative whose reason the lead gives has no bullet. "(reason not recorded)" marks a

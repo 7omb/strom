@@ -11,33 +11,20 @@ Decided with it:
 - The tests run what the tools start for real, on projects a test writes: the three checkers, pytest-benchmark and uv
   with example scripts that have no dependencies. uv gets a cache of the test, so that a test needs no network and
   leaves nothing in the user's cache. Only `make examples` and `make type` run examples with dependencies.
-- What a tool reads leniently is parsed once, at the boundary, into values, and an outcome is a sum type with one
-  renderer, because the readers had each narrowed the raw dicts again and the commands had compared outcome strings.
+- What a tool reads leniently is parsed once, at the boundary, into values, because the readers had each narrowed the
+  raw dicts again. An outcome is a sum type with one renderer, because the commands had compared outcome strings.
 - What decides is apart from what runs and what prints, so that a decision is tested without a repository. A command
   reads its arguments, calls its tool and prints what it returns; a hook handler is a shell around a pure decision.
 - Every process the tools start runs through `strom_tools.workspace.processes`, with one outcome type, so that a failed
   git command is a `ToolError` with git's message instead of a traceback.
-- A module of the tools holds one concept, as in the library. The tools' terms are in `GLOSSARY.md`, Tools. A command's
-  docstring holds its usage and what its output says, its tool's docstring the mechanism.
 - The exit code of a command that did not run is in `docs/decisions/tool-exit-codes.md`, what the hook command costs in
   `docs/decisions/hook-command.md`.
 
-**Probed and measured** (2026-11-11)
+**Measured** (2026-11-11), the scripts before the package and the package after
 
-- setuptools ships every package of `src/` in the wheel. With `pythonpath = ["src"]` the tox envs of a Python version
-  import the working tree's `strom` instead of the installed one; with `["tools"]` only the tools come from the working
-  tree.
-- mypy's `disallow_any_expr` found 91 expressions in the scripts (attributes of `argparse.Namespace`, `json.loads`,
-  groups of `re.Match`): they end at the commands, which assign each argument to an annotated variable, and in
-  `strom_tools.json_objects`.
-- The outputs of the scripts and of the hook command on recorded events were the same before and after, apart from
-  `--help`, which now shows each command's docstring. Those of `bin/sessions.py`, `bin/check_docs.py` and
-  `bin/rename.py` on this repository were the same before and after the parsing at the boundary.
-- The hook command for a Bash event took 60 ms before and 62 ms after (medians of 25 interleaved runs): `traceback` is
-  imported only when a handler fails, and `typing`, which `json_objects` imports for `TypeIs`, costs about 3 ms.
-- The suite had 494 tests in 11.6 s before (one run) and 725 in 9 to 13 s after (three runs of the parallel suite).
-- `loaded_natively` scans the raw lines: on the largest transcript (30 MB) parsing takes 192 ms and the scan 40 ms
-  (minimum of 5), where the whole hook command takes about 60 ms.
+- mypy's `disallow_any_expr` found 91 expressions in the scripts. How each kind is typed now:
+  `.claude/rules/typing-tools.md`.
+- The hook command for a Bash event took 60 ms before and 62 ms after (medians of 25 interleaved runs).
 
 **Rejected**
 

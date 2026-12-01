@@ -21,8 +21,8 @@ counts the Hypothesis seeds in which 300 examples of the law "a run agrees with 
 
 - No drawn schedule found a bug that the stock one missed, and the gate lost three bugs of the join that the stock
   schedule found in 3 to 5 of 5 seeds.
-- Pauses of the loop found the race of the commit 3305de5 in 5 of 5 seeds, the stock loop in 2 of 5, in a scenario that
-  asserts "a cancelled call never runs".
+- In a scenario that asserts "a cancelled call never runs", pauses of the loop found the race of the commit 3305de5 in 5
+  of 5 seeds, and the stock loop found it in 2 of 5.
 - On the thread pools 81 of 128 failing examples failed again in all of 10 repetitions; on backends without threads all
   of 275 did.
 - The whole suite caught every injected bug that an experiment caught, by a dedicated test.

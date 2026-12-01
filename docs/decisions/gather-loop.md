@@ -1,8 +1,8 @@
 # Gather and loop
 
 `gather` and `loop` are separate kinds, like `Join`: a body plus a `Focus`, with a shared `_InFlight`. Their
-`concurrency` is the number of inputs in flight, and their part is named `body`. A gather in a branch is counted
-although it is always 1:1 (+1 and -1 cancel: an equivalent mutant), for uniformity.
+`concurrency` is the number of inputs in flight, and their part is named `body`. A gather in a branch is counted for
+uniformity, although it is always 1:1: its +1 and -1 cancel, so a mutant without the count is equivalent.
 
 Decided with it:
 

@@ -2,8 +2,8 @@
 
 A command of the tools that could not run exits with 4, `DID_NOT_RUN` in `strom_tools.commands.command_line`, because
 its failure must never read as an outcome. The code covers wrong arguments, a `ToolError` and an exception, which is
-still printed with its traceback. Before, these were 2, 1 and 1: for `bin/mutant.py` the verdicts `hung` and `missed`,
-and for the scripts that compare lines "they differ".
+still printed with its traceback. Before, these exited with 2, 1 and 1, which `bin/mutant.py` uses for the verdicts
+`hung` (2) and `missed` (1), and the scripts that compare lines for "they differ" (1).
 
 **Rejected**
 

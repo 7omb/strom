@@ -2,9 +2,9 @@
 
 Fusion is an optimisation pass (`fused`) before a streaming run and no new representation: consecutive event-loop steps
 become one ordinary `Step` with an `AsyncExpand` leaf, so the interpreters do not know about it. The pass is one loop
-over `Stage[Never, object]` elements, so rebuilding takes the library's casts besides the iterator registry's one; the
-tests check that fusion keeps the meaning. Event-loop steps have no `buffer_size`: their queue holds twice the
-consumer's concurrency, never less than the default `buffer_size`.
+over `Stage[Never, object]` elements, so rebuilding takes casts, which the library has otherwise only in the iterator
+registry and the handle table. The tests, not the checkers, check that fusion keeps the meaning. Event-loop steps have
+no `buffer_size`. Their queue holds twice the consumer's concurrency and at least the default `buffer_size`.
 
 **Measured** (in the sandbox, 3 interleaved runs; ratio of µs per item, with fusion to without)
 

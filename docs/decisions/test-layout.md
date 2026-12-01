@@ -2,8 +2,7 @@
 
 There is one test module per library module (the layout: the docstring of `tests/conftest.py`), not one per part of the
 former single test file, because those parts cut across library modules. Test data is in the test modules that need it
-(the static checks define their types in `STATIC_SETUP`). The directories have no `__init__.py`, so the names of test
-modules must be unique. The GIL warning filter is in `filterwarnings`.
+(the static checks define their types in `STATIC_SETUP`). The GIL warning filter is in `filterwarnings`.
 
 **Rejected**
 

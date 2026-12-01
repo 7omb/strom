@@ -1011,10 +1011,10 @@ CHAIN_STEPS = st.lists(
 
 @given(CHAIN_STEPS)
 def test_a_waiting_chain_has_taken_what_its_queues_and_tasks_hold(steps: list[tuple[int, int]]) -> None:
-    """The sizes that the user guide gives, as a number: a chain of async steps with one output per input has
-    taken the queue of the run's inputs, which holds twice the concurrency of the first step and at least the
-    default buffer, an input per call and the output queue of each step, the output that its consumer holds
-    and the input in the feeder's hand."""
+    """The sizes of a chain's queues (`inferred_queue_size`), as a number: a chain of async steps with one
+    output per input has taken the queue of the run's inputs, which holds twice the concurrency of the first
+    step and at least the default buffer, an input per call and the output queue of each step, the output that
+    its consumer holds and the input in the feeder's hand."""
     chain = [P.async_stage(async_inc, concurrency=concurrency, buffer_size=size) for concurrency, size in steps]
     stage = chain[0]
     for step in chain[1:]:

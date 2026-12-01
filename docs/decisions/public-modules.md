@@ -1,9 +1,10 @@
 # Public modules
 
 The top level of `strom` holds what builds and runs pipelines, because the metrics names, which only users of `recorder`
-need, were 17 of the 55 names of `__all__`. What only some users need is a public module beside it, and a name is public
-in one place only: `strom.metrics` (the recorder, the events, the statistics), like `strom.testing` and
-`strom.backends`. Each has its guide in its own docstring, and the user guide a short section that points there.
+need, were 17 of the 55 names of `__all__`. What only some users need is in a public module beside the top level, and a
+name is public in one place only. So the metrics names (the recorder, the events, the statistics) are in
+`strom.metrics`, a module like `strom.testing` and `strom.backends`. Each has its guide in its own docstring, and the
+user guide a short section that points there.
 
 **Rejected**
 

@@ -5,19 +5,17 @@ description: Writing, revising or refreshing a design or migration plan for stro
 
 # Plans
 
-A plan lives in `docs/plans/<topic>.md`, linked from its task in `docs/todo.md`, and is deleted once done
-(`.claude/rules/docs.md`). Read `ARCHITECTURE.md` and the decisions in `docs/decisions/` it touches first. A list of
-findings is a review (skill `review`).
+Where a plan lives: `.claude/rules/docs.md`. A list of findings is a review (skill `review`).
 
 ## Writing one
 
 1. **Analyse** the code the plan changes: every use of what changes (`grep`, `bin/rename.py OLD NEW` as a dry run for
    names), the tests and docs that cite it.
 2. **Choose the design with the user** when the change can be built in ways that differ in what a user or contributor
-   sees (the types, the names, where the code goes): name two or three candidates in the chat, each in a sentence or two
-   with what it assumes and its trade-off, among them the most general one and the one with the fewest concepts, then a
-   recommendation, and wait for the pick. The candidates that lose go under **Rejected** of the Design. A change with
-   one design that fits the conventions skips this step.
+   sees (the types, the names, where the code goes). Name two or three candidates in the chat, among them the most
+   general one and the one with the fewest concepts, each in a sentence or two with what it assumes and its trade-off.
+   Then give a recommendation and wait for the pick. The candidates that lose go under **Rejected** of the Design. A
+   change with one design that fits the conventions skips this step.
 3. **Write** its parts in this order (why: `docs/decisions/plan-form.md`):
    - An opening paragraph: the date and the state (waiting for its open questions, agreed, or in progress with the next
      step), what is true afterwards and how one sees it (a command, a test, a measurement).
@@ -32,15 +30,15 @@ findings is a review (skill `review`).
      per alternative with why. A plan without a trade-off has no Design.
    - **Open questions**: what the user decides before a step starts, each with an ID, its options and a recommendation.
      A decided question moves into Requirements or Design, and the section goes when it is empty.
-   - **Steps**: checkboxes, executable from top to bottom. Each names what changes and the check that shows it (a test
-     that fails before and passes after, the expected number), leaves `make check` green and has the checks it needs
-     (skill `validate-change`), with only the details needed to execute it. The first step reproduces the problem; the
-     last compares the result with the requirements, records the decisions and measurements in `docs/decisions/` and
-     deletes the plan.
-4. **Cite** code by name, not by line number; a file the plan only proposes by its name without path and extension (a
-   module `shards` in `src/strom/_runtime/`) or with an ellipsis: `bin/check_docs.py` fails on a path that does not
-   exist. A claim about runtime behaviour ("once per worker", "teardown runs at shutdown") is checked with a probe
-   script in the scratchpad before it goes into the plan; third-party packages via
+   - **Steps**: checkboxes, executable from top to bottom. Each step names what changes and the check that shows it (a
+     test that fails before and passes after, the expected number), leaves `make check` green and has the checks it
+     needs (skill `validate-change`). It holds only the details needed to execute it. The first step reproduces the
+     problem; the last compares the result with the requirements, records the decisions and measurements in
+     `docs/decisions/` and deletes the plan.
+4. **Cite** code by name, not by line number. Cite a file that the plan only proposes by its name without path and
+   extension (a module `shards` in `src/strom/_runtime/`) or with an ellipsis, because `bin/check_docs.py` fails on a
+   path that does not exist. Check a claim about runtime behaviour ("once per worker", "teardown runs at shutdown") with
+   a probe script in the scratchpad before it goes into the plan; a probe of a third-party package runs with
    `uv run --frozen --with PKG python probe.py`.
 5. **Review** before handing it over: one pass with the lenses of `ARCHITECTURE.md`, and every design and example
    against the requirements; fix what it finds. A plan whose task is marked **API** (`docs/todo.md`) is then read by the
@@ -59,8 +57,7 @@ When asked to go through a plan again (errors, simplifications, research):
   they ran into (skill `research`: the subagent `researcher` reads the sources). Cite the note it gives, or a single
   source with the mark of how it was read.
 - **The revision replaces the plan in place and is self-contained**: it never mentions the earlier version, what
-  changed, or "V2"/"V3" (the user asked for this repeatedly; git keeps the history). Report the differences in the chat,
-  not in the plan.
+  changed, or "V2"/"V3" (git keeps the history). Report the differences in the chat, not in the plan.
 - End with the review of step 5 of "Writing one".
 
 ## Refreshing one

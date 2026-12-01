@@ -2,16 +2,13 @@
 
 Setup and teardown per process for blocking functions is a worker handle: `worker_handle(open, pools)` is an
 `async with` block giving a `WorkerHandle`, and `using(handle, fn)` is an ordinary function of one input, so that no
-leaf, interpreter or pass knows handles. It means a handle per input (`with open() as h: fn(h, item)`), which is what
-the reference semantics runs; the built-in backends share one per process instead, opened by its first use there and
-closed after the uses in flight at the block's end. The rules a user sees: user guide, Worker handles and Failures; how
-it works: `strom._runtime.worker_handles.worker_handle` and `ARCHITECTURE.md`, Concurrency and pools.
+leaf, interpreter or pass knows handles. The rules a user sees: user guide, Worker handles and Failures. What it means,
+who shares a handle and how it works: the docstring of `strom._runtime.worker_handles.worker_handle`; the states of a
+key: that of `strom._runtime.worker_handles.handle_table`; the close on `Processes`: that of
+`strom._runtime.process_backend` and `docs/decisions/worker-pool.md`.
 
 Decided with it:
 
-- On `Processes` the close is a call pinned to every worker process (`docs/decisions/worker-pool.md`); a worker that is
-  gone counts as closed.
-- The lifecycle of a key is explicit states, changed in one place (`strom._runtime.worker_handles.handle_table`).
 - `WorkerHandle`, `worker_handle` and `using` live in `_runtime`, because they need `Pools` and `_stages` imports
   nothing of `_runtime`; `Using` is data in `_stages.model`.
 - `using` is typed as what it gives, a function of one input, so the class behind it stays private.
@@ -36,22 +33,9 @@ pooling guidance (one engine per process).
 - opening on the event loop's thread (openers block)
 - opening eagerly on every worker (opens where nothing uses it)
 - closing a handle after an input's error (others share it)
-- `_stages.handles` (the plan's place: it would import `_runtime`)
 - processes on a `ProcessPoolExecutor`, whose idle workers only a call or a signal reaches (2026-11-08 to 2026-11-11):
-  the parent woke the processes holding a handle with `SIGUSR1`, and each closed it between two calls; that took closed
-  keys in shared memory, opens reported as events behind a fence, a reader thread, pidfds for crashed holders and the
-  retirement of an executor whose closed keys were full: the largest module of the runtime, POSIX only, a reserved
-  signal
-- a `multiprocessing.Queue` for the events of that signal design (its feeder thread delays a put)
-- a `multiprocessing.Barrier` to close in every worker, on the way to the signal design (spawns processes that never
-  held the handle, stalls the pool)
-- closing inside the signal handler (it runs during a running call)
-- SA_RESTART instead of blocking the signal (idle workers are never woken)
-- retiring the executor at every block's end (waits for every call, respawns, reloads other handles)
-- `terminate_workers()`/`kill_workers()` (end the executor; SIGTERM skips `atexit`)
-- a control thread via a `Manager` or `Listener` (closes off the main thread: thread-bound handles fail; a `Manager`
-  costs a process, 234 ms)
-- an own worker loop via `_spawn_process` (private, changed in 3.14.7)
+  the parent woke the processes holding a handle with `SIGUSR1`, and each closed it between two calls; that was the
+  largest module of the runtime, POSIX only, with a reserved signal
 - separate open/close callbacks or a setup/call/close class (a context manager is Python's bracket)
 - a `check=` parameter, retrying openers, wrapping the user's pool (the pool's and the retry policy's jobs)
 - as names of the worker-side closes of `strom.backends` (2026-11-09: `close_process_handle(key)` and

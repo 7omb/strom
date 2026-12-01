@@ -20,19 +20,19 @@ description: Retrospective of past Claude Code sessions on strom - find friction
    - work redone by hand that a script would do (frequent commands, throwaway scripts in the scratchpad),
    - hook blocks and tool errors with a common cause, long runs that hit a timeout,
    - docs that went stale (a check in `bin/check_docs.py` could catch the kind).
-3. **Compare** with what exists: `CLAUDE.md`, `.claude/rules/`, the skills, the hooks (`strom_tools.hooks.dispatcher`
-   lists them), `bin/`, and the decisions `docs/decisions/agent-docs.md`, `docs/decisions/change-checks.md`,
-   `docs/decisions/self-improvement.md`, `docs/decisions/friction-log.md`, `docs/decisions/hook-command.md` and
-   `docs/decisions/renames.md` (rejected proposals stay rejected without a new reason). For each note in
-   `.claude/rules/`: whether a check or a tool's message says it by now (then it goes), and whether its `paths` still
-   fit the work it is about. For the docs, whether they grew since the last retrospective, with DATE its date:
-   `git diff --shortstat $(git rev-list -1 --before=DATE HEAD) -- CLAUDE.md .claude docs/decisions`, and what
-   `bin/check_docs.py --style` lists. More lines added than removed is a finding: look for the fact that now stands
-   twice (`.claude/rules/docs.md`).
+3. **Compare** with what exists:
+   - Compare the findings with `CLAUDE.md`, `.claude/rules/`, the skills, the hooks (`strom_tools.hooks.dispatcher`
+     lists them), `bin/`, and the decisions `docs/decisions/agent-docs.md`, `docs/decisions/change-checks.md`,
+     `docs/decisions/self-improvement.md`, `docs/decisions/friction-log.md`, `docs/decisions/hook-command.md` and
+     `docs/decisions/renames.md`. A rejected proposal stays rejected without a new reason.
+   - For each note in `.claude/rules/`, check whether a check or a tool's message says it by now (then the note goes),
+     and whether its `paths` still fit the work it is about.
+   - For the docs, check whether they grew since the last retrospective, with DATE its date:
+     `git diff --shortstat $(git rev-list -1 --before=DATE HEAD) -- CLAUDE.md .claude docs/decisions`, and read what
+     `bin/check_docs.py --style` lists. More lines added than removed is a finding: look for the fact that now stands
+     twice (`.claude/rules/docs.md`).
 4. **Report** a numbered list (skill `review`, Output): per finding the evidence (sessions, counts), the cause and the
-   fix, where it goes by `.claude/rules/docs.md`. Prefer enforcing (a hook, a check in `make lint`, a script) over
-   another instruction; keep `CLAUDE.md` under its size limit.
-5. **Apply** what the user picks. Claude can't write `.claude/settings.json`: change the hook modules instead, or
-   prepare the file and ask the user to copy it. Record each decision in the file of its topic in `docs/decisions/`.
+   fix, with the place the fix goes by `.claude/rules/docs.md` and `CLAUDE.md` (Improving this setup).
+5. **Apply** what the user picks, and record each decision (`CLAUDE.md`, Docs).
 6. **Mark** the retrospective, so the SessionStart hook counts from here:
    `uv run --frozen python bin/sessions.py mark-retro`.

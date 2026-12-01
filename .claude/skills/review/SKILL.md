@@ -5,13 +5,13 @@ description: Review of strom's code, design or docs as a numbered list of findin
 
 # Reviewing strom
 
-Read `ARCHITECTURE.md` (conventions, lenses) and the decisions in `docs/decisions/` that the scope touches first: a
-finding that re-proposes a rejected alternative needs a new reason, stated as such.
+What to read first: `CLAUDE.md` (its head, and Docs). A finding that re-proposes an alternative that a decision rejected
+needs a new reason, stated as such.
 
 ## Scope and criteria
 
 Take the scope from the request (the whole code, the last change: `git diff REV`, a package, the docs, a plan). Check
-what the request names; when it names nothing, all of these:
+the criteria that the request names; when it names none, all of these:
 
 - **Correctness**: concurrency limits, end of stream, closing, cancellation, failures (user guide, Failures), and future
   bugs a change makes easy. Confirm a suspected bug with a test or a run before reporting it as one; otherwise say it is
@@ -43,8 +43,8 @@ what the request names; when it names nothing, all of these:
 - More than about five findings: also write the list to `docs/plans/<topic>-review.md`, so that later sessions can
   resolve the IDs; delete it once its findings are done or rejected (rejections with a reason go to `docs/decisions/`).
 - Change nothing in a review unless asked; the user picks the findings to implement. Recommend a session per group of
-  findings (the file carries the IDs): a session that implements several groups outgrows its context, and after each
-  summary it reads the docs again.
+  findings (the file carries the IDs), because a session that implements several groups outgrows its context, and after
+  each summary it reads the docs again.
 - When asked to implement findings: an ID that the list lacks (`7a` where finding 7 has no options) gets its reading
   stated in one line, and the work goes on. A finding that does not hold once its code is read is reported with the
   reason, and its fix is left out.

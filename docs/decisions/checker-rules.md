@@ -3,9 +3,8 @@
 ruff and mypy run every rule set and error code beyond `--strict` that cost little on the day it was measured and that
 names a class of bug or of rot. All of them are in `pyproject.toml`.
 
-- ruff: the sets with no or a few hits then (`A`, `ASYNC`, `C4`, `DTZ`, `ERA`, `FA`, `FLY`, `FURB`, `G`, `ISC`, `LOG`,
-  `PERF`, `PGH`, `PIE`, `PTH`, `Q`, `RET`, `RSE`, `RUF`, `SIM`, `SLOT`, `T10`, `TID`, `YTT`): 58 hits, among them
-  `RUF043` (8 `pytest.raises(match=)` patterns with unescaped metacharacters) and `RUF100` (17 stale `noqa`).
+- ruff: the 24 sets with no or a few hits then. They had 58 hits, among them `RUF043` (8 `pytest.raises(match=)`
+  patterns with unescaped metacharacters) and `RUF100` (17 stale `noqa`).
 - ruff, for a convention of the project: `T20`, `PLR1722` and the names banned with `TID251` hold below the entry points
   of the tools, so that printing or exiting there is reported at the edit, also through an alias. Per-file ignores
   exempt the entry points.
@@ -15,9 +14,8 @@ names a class of bug or of rot. All of them are in `pyproject.toml`.
   can only switch the whole rule off.
 - ast-grep, for the conventions that are a pattern of syntax and have no rule of ruff
   (`docs/decisions/structural-search.md`).
-- mypy: `ignore-without-code`, `possibly-undefined`, `exhaustive-match`, `redundant-expr`, `truthy-bool`,
-  `unused-awaitable` and the others listed there, and `strict_bytes`: 8 diagnostics, 3 kept as ignores
-  (`.claude/rules/typing.md`). `warn_unreachable` holds for the library and the tools only.
+- mypy: the error codes of `enable_error_code`, and `strict_bytes`. They gave 8 diagnostics, of which 3 are kept as
+  ignores (`.claude/rules/typing.md`). `warn_unreachable` holds for the library and the tools only.
 - pyright: `docs/decisions/pyright-strict.md`.
 
 **Rejected**

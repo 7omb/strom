@@ -5,15 +5,11 @@ serial time (2026-11-03).
 
 Decided with it:
 
-- The Hypothesis profiles `dev` (default) and `ci` are in `tests/conftest.py`, chosen with the plugin's
-  `--hypothesis-profile`.
+- The Hypothesis profiles: the docstring of `tests/conftest.py`.
 - The static typing tests keep mypy's cache in `.mypy_cache`, one per configuration, interpreter and xdist worker.
 - Warnings are errors (`filterwarnings`, 2026-11-11). The suite passed with them and under
   `PYTHONDEVMODE=1 PYTHONASYNCIODEBUG=1`, which took 68 s against 36 s.
-- `make check` has a coverage floor (`fail_under`, 2026-11-11).
-- pytest-randomly runs the tests in a random order (2026-11-11): four random orders passed. Its first run found that
-  `bin/collect_ids.py` saved the IDs in run order; it now saves them in definition order with `-p no:randomly`, as the
-  benchmarks run.
+- pytest-randomly runs the tests in a random order (2026-11-11): four random orders passed.
 - pytest-repeat serves a suspected flake (`--count`, 2026-11-11); past sessions looped over suite runs.
 - The timeout of a test and the stacks of a hung one: `docs/decisions/test-timeouts.md`. The bound on the outputs of a
   generated stage: `docs/decisions/generated-stages.md`.

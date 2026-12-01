@@ -11,18 +11,15 @@ Decided with it:
   `Pools`, and pool sizes default to the hardware's.
 - A backend config is a frozen dataclass whose `__call__` creates the backend on first use, so `PoolConfig` needs no
   protocol and `io=Processes(...)` is a type error.
-- The GIL warning comes only for the literal `cpu_backend="thread"`: an explicit `Threads` for cpu is the user's choice.
+- The GIL warning comes only for the literal `cpu_backend="thread"`, because an explicit `Threads` for cpu is the user's
+  choice.
 - Names: the pool is the role, the backend what runs it. `open_on` is the block of `open` on the given backends.
   `CpuBackendKind` is a public alias, so that callers can type their backend parameter.
-- A `Pools` shows only `open`, `open_on`, `config` and `closed`; a run reaches its backends through `backends_of(pools)`
-  (`ARCHITECTURE.md`, Concurrency and pools).
 - The interface is split: `Backend` has `run(fn, arg)` and `aclose`, so an implementer for "cpu" writes two methods;
   `StreamingBackend` adds what only `io_stage` needs, `affinity` and `release`.
-- A backend knows nothing of runs: `run` gives fn(arg) or raises what it raised, and what a run adds to a pool task
-  wraps the function it passes (`docs/decisions/offloading.md`).
+- A backend knows nothing of runs (how: the docstring of `strom._interpreters.offloaders`).
 - `strom.testing.check_backend` and `check_streaming_backend` check what a caller can observe of the contract
   (picklable, for other processes and hosts).
-- The threads of `Threads` are named "threads" by default, those of `Pools.open` "cpu" and "io".
 
 **Measured**, an `InterpreterPoolExecutor` behind `FromExecutor` against the built-in backends (2026-11-13; 4 workers,
 medians)

@@ -16,5 +16,3 @@ to it: `strom_tools.workspace.git_files` runs no git command that changes the in
   the new path with the old contents; git finds a move by content once both paths are staged)
 - the Stop hook blocking for an untracked citation, or telling the user at every stop (a block once per turn, or a
   message at every stop, for what only the user can change)
-- the docs check accepting untracked files outside the commit hook (a second definition of lint, see
-  `docs/decisions/docs-check.md`)

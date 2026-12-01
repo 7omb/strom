@@ -26,9 +26,9 @@ The session splits the question, briefs the readers and writes the note; the sub
    - what the user ruled out or asked for in the conversation;
    - another budget than its default, where the topic needs one. Its definition stops a run at `maxTurns` requests, with
      what it has as a partial report: resume it then (step 4).
-4. **Check** the report before writing from it: compare the claims that the answer rests on with the source itself,
-   first those with the mark of a lesser read, by asking the page for the passage. A report with a gap goes back to the
-   same `researcher`, which keeps what it read (SendMessage, with the gap and a budget for it).
+4. **Check** the report before writing from it: compare the claims that the answer rests on with the source itself, by
+   asking the page for the passage. Start with the claims that carry the mark of a lesser read. A report with a gap goes
+   back to the same `researcher`, which keeps what it read (SendMessage, with the gap and a budget for it).
 5. **Write** the note alone. It has the parts of the report in their order (`.claude/agents/researcher.md`; why:
    `docs/decisions/research-form.md`), and the session adds:
    - an opening paragraph: the date, the question, what it is for, what was searched and by how many subagents;

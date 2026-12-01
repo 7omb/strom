@@ -1,8 +1,9 @@
 # Step ids
 
 A step id is the step occurrence's position in the stage, a path, because a number in start order followed the task
-scheduling: branch steps came after later steps. The order of the stage comes from `RunStarted.steps` (`step_ids`, a
-pure walk of the fused stage that mirrors `_run_streaming`); a property test checks that the events' ids equal it.
+scheduling: branch steps came after later steps. The order of the stage comes from `RunStarted.steps`, which `step_ids`
+gives by a pure walk of the fused stage that mirrors `_run_streaming`. A property test checks that the events' ids equal
+`RunStarted.steps`.
 
 **Rejected**
 

@@ -8,10 +8,10 @@ Decided with it:
 
 - Commands that no check runs come from nixpkgs too (2026-11-11): py-spy (0.4.2, the first with Python 3.14) and
   hyperfine, in the dev shell and the jail.
-- Of procps and util-linux the jail has only `ps`, `pgrep`, `pkill` and `taskset`, linked one by one as `python3.14t`
-  is, not the collections.
-- The jail has only `python3.14t` of the free-threaded build on PATH (2026-11-08): the jail reverses the package order,
-  so `uv -p 3.14` had picked 3.14t.
+- Of procps and util-linux the jail has single commands, not the collections (which: the comment in `flake.nix`, and
+  `.claude/rules/jail.md`).
+- The jail has only `python3.14t` of the free-threaded build on PATH (2026-11-08), because the jail reverses the package
+  order, and so `uv -p 3.14` had picked 3.14t.
 
 **Rejected**
 

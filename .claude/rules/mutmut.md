@@ -20,10 +20,8 @@ A survivor is a gap of the tests in about one of ten (2026-11-29). Else it is, m
 
 - An equivalent mutant: a default arm that no stage reaches (`case _: raise TypeError`, `assert_never`), a counter of
   which only the order counts, a default that is only compared with None.
-- A false survivor: a test of the selection catches the mutant in `bin/mutant.py` and in a second run of it alone. One
-  was a Hypothesis test. Another starts an interpreter, which probably imports the code without the mutant.
-- A type error (`name=None`): only `test_library_contains_no_any` fails. mutmut can drop these with mypy
-  (`type_check_command`), which was not tried.
+- A false survivor: a test of the selection catches the mutant in `bin/mutant.py` and in a second run of it alone.
+- A type error (`name=None`): only `test_library_contains_no_any` fails.
 
 Besides:
 

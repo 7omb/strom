@@ -3,16 +3,17 @@
 Lifting is typed functions pushed down onto the steps, and a kind that holds a focus is lifted by wrapping that focus,
 so that a lifted join stays one join.
 
-- A join lifts by wrapping its focus: no nested join, and about 35% faster for `first(product(stage, stage))` in the
-  sandbox.
+Decided with it:
+
+- With a join lifted by its focus, `first(product(stage, stage))` was about 35% faster in the sandbox.
 - The wrappers of lifted focused steps and joins (`first_of`, `second_of`, `counted`) take the inner focus, so that all
   three checkers check a lifting.
 - Every kind that holds a focus (a focused step, a join, a gather, a loop) is a `Focused` and rebuilds itself around
   another focus (`with_focus`, 2026-11-11). So a lifting has one arm and one helper for them, and a kind passes its
   settings on in one place, next to its fields.
-- `with_focus` is a method, although behaviour otherwise lives in functions (`docs/decisions/architecture.md`): it
-  builds data and runs nothing, and only an override sees the type parameters its kind adds. All three checkers accept
-  it and reject a wrong lifting.
+- `with_focus` is a method, although behaviour otherwise lives in functions (`docs/decisions/architecture.md`), because
+  it builds data and runs nothing, and because only an override sees the type parameters its kind adds. All three
+  checkers accept it and reject a wrong lifting.
 
 **Rejected**
 

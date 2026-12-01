@@ -9,14 +9,8 @@ Decided with it:
 - Typing and test-ID diffs run against a revision (`--against REV`, checked in a temporary copy) besides saved
   snapshots, so that nothing has to be saved before the first edit.
 - `:index`, the state the user staged, is a revision beside commits (`docs/decisions/git-index.md`).
-- The edit hook (`strom_tools.hooks.python_fixes`) leaves the rules a half-done edit breaks (F401, F811, F821, F822,
-  F841) to the end of the turn, when it checks every changed Python file with all rules, also those that commands
-  changed. F821 alone had blocked 186 times in four sessions (2026-11-06). The hook leaves a file outside the repository
-  as it is.
-- A mutant's test runs write no bytecode. A bug as long as the text it replaces, injected within the second of the
-  file's modification time, ran from the bytecode of the run without it and counted as `missed`; the first test of
-  `bin/mutant.py` found it.
-- `bin/ab.py --cpus` pins a comparison, and each of its runs says how long the rest takes.
+- The edit hook leaves the rules that a half-done edit breaks to the end of the turn (which rules, and why: the
+  docstring of `strom_tools.hooks.python_fixes`).
 - mutmut audits the tests of one module now and then, beside `bin/mutant.py`, because its generated mutants named gaps
   that no one had thought of, at the price of survivors to read (Measured). It is no step of a change, because there the
   bug is the one that the new test targets. It runs as `make mutants`, in a copy of the working tree that the target
@@ -32,11 +26,8 @@ change behaviour run against the whole suite with `bin/mutant.py`.
 | `_stages` (`lifting`, `focus`), `tests/stages` | 309 | 293 | 0 | 16 | 10 min 42 s |
 | `_runtime.pinning_pool`, `tests/runtime` | 214 | 160 | 38 | 16 | 3 min 13 s |
 
-- Of the 32 survivors 3 were gaps of the tests, all in the pinning pool, and 22 were equivalent or sat in a default arm
-  that no stage reaches.
-- 4 survivors were false, because a test of the selection catches them, and 2 were type errors, which
-  `test_library_contains_no_any` catches. One was left unread.
-- The tests of the process handles failed in their second run within one process, which mutmut needs.
+Of the 32 survivors 3 were gaps of the tests, all in the pinning pool, and 22 were equivalent or sat in a default arm
+that no stage reaches. The other kinds of survivors: `.claude/rules/mutmut.md`.
 
 **Rejected**
 

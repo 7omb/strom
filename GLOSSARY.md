@@ -1,8 +1,8 @@
 # Glossary – strom
 
-Terms of `src/strom`, `tests/` and `benchmarks/benchmark.py`, and of the development tools (`tools/`, Tools below). One
-term per concept and per bullet, the terms of a family under their parent; definitions only: how a thing behaves is in
-its docstring.
+Terms of `src/strom`, `tests/` and `benchmarks/benchmark.py`, and of the development tools (`tools/`, Tools below). A
+concept has one term and a bullet one term, and the terms of a family stand under their parent. A bullet only defines
+its term; how the thing behaves is in its docstring.
 
 ## Terms
 
@@ -16,8 +16,7 @@ combinators build them from stages.
 - **stage** (`Stage`): a mapping of each input to a bag of outputs (1:0..n), as pure data, built by the factories and
   `|` and executed by interpreters. The factory `stage()` builds one on the event loop.
 - **pipeline**: in prose, a stage composed of others; not a type.
-- **inputs**: the iterable or async iterable a run takes its items from (the `inputs` of `stream`); the caller's, never
-  closed by the run.
+- **inputs**: the iterable or async iterable a run takes its items from (the `inputs` of `stream`).
   - **feeder** (`_feed`): the code that puts the inputs into the queue of the stage's first step.
 - **outputs**: the async iterator of a run's outputs (`_Outputs`), valid inside the `async with` block of `stream`.
 - **bag**: outputs compared without order; a run promises a bag, not an order.
@@ -44,33 +43,25 @@ A stage is a step, a chain, a join, a route, a gather or a loop. A step holds a 
 focus says how a lifted step applies its leaf.
 
 - **step** (`Step`): one processing step, the unit that runs; it holds a leaf, `concurrency` and `buffer_size`.
-  - **focused step** (`FocusedStep`): a step applied through a focus; it runs as one step with the step's settings.
-  - **step occurrence**: one place of a step in a stage; the same step object can occur several times, and
-    `concurrency`, metrics and step ids are per occurrence.
-  - **event-loop step**: a step whose leaf runs on the event loop without `async` (`Expand` with resource `None`); it
-    never waits while handling an input.
+  - **focused step** (`FocusedStep`): a step applied through a focus.
+  - **step occurrence**: one place of a step in a stage; the same step object can occur several times.
+  - **event-loop step**: a step whose leaf runs on the event loop without `async` (`Expand` with resource `None`).
 - **leaf** (`Leaf`): the user's function `fn` (1:0..n) as data, with the `resource` it runs on (`None`: event loop); for
   a group, the function fusion composed from its members.
 - **ItemFn** (`ItemFn[I, O]`): a function from one input to an async generator of its outputs, built from a leaf per
   run.
 - **chain** (`Chain`): `head | tail`.
-- **element**: what a chain counts: a step occurrence, or a join, route, gather or loop; in a run each starts its tasks
-  in a task group of its own (`start_tasks`).
+- **element**: what a chain counts: a step occurrence, or a join, route, gather or loop.
 - **branch**: the `left` or `right` stage of a join or a route.
-- **body**: the stage inside a gather (`Gather`) or a loop (`Loop`); its step ids show `body` where a branch's show
-  `left` or `right`.
+- **body**: the stage inside a gather (`Gather`) or a loop (`Loop`).
 - **join** (`Join`, built by `product`): two branches applied to the pair of branch inputs through a focus.
   - **sequence number**: what identifies an input in both branches of a join.
-- **route** (`Route`, built by `route`, `left`, `right`): two branches of which each input takes one. `choose` gives
-  each input's branch input with its tag, `from_left` and `from_right` make an output of each branch output; lifting
-  composes these functions and lifts both branches.
-- **focus** (`Focus`): how a focused step applies its leaf to an input: `split` gives the leaf's input and a kept value,
-  `merge` combines each output with it, `finish` receives it when the input is handled. A join's focus splits an input
-  into the pair of branch inputs, merges each pair of branch results and finishes when the input is complete.
+- **route** (`Route`, built by `route`, `left`, `right`): two branches of which each input takes one.
+- **focus** (`Focus`): how a focused step applies its leaf to an input, a join its branches, and a gather or loop its
+  body.
   - **kept** value: what `split` sets aside of an input for `merge` and `finish`.
   - **focused** stage (`Focused`): a stage of a kind that holds a focus: a focused step, a join, a gather, a loop.
-- **lift**: apply a stage to one element of a pair (`first`, `second`). A focused stage is lifted by wrapping its focus
-  (`with_focus`), a chain and a route by lifting their parts.
+- **lift**: apply a stage to one element of a pair (`first`, `second`).
   - **passed through**: said of the other element of the pair, which the lifted stage does not touch.
 - **count**: the number of an input's items inside one branch of a join, or inside the body of a gather or loop.
   - **done**: said of a branch or a body with an input once its count is 0.
@@ -109,8 +100,8 @@ and puts the outputs into the step's queue.
   or the code that takes a run's outputs.
   - **intake** (`_intake`): how many inputs a stage takes at once.
 - **backpressure**, **blocked**: said of a wait for downstream to accept an output.
-- **resource**: `"cpu"` or `"io"`; it decides both where a function runs and how its items come (collected in one pool
-  task, or streamed: an iterator one item per pool task, a list or a tuple whole).
+- **resource**: `"cpu"` or `"io"`; it decides both where a function runs and how its items come: collected in one pool
+  task, or streamed.
 - **offload**: run a blocking function as a pool task.
   - **offloader** (`Offloader`): how one step occurrence of a streaming run offloads: `listed` (`cpu_stage`) or
     `streamed` (`io_stage`).
@@ -136,7 +127,6 @@ and puts the outputs into the step's queue.
 - **pinning pool** (`PinningPool`): the threads behind the built-in thread and process backends.
   - **pinned**, **unpinned**: said of a call that must run on one thread, behind what that thread runs, or that may run
     on any.
-  - **discarded**: said of a result or an error that nobody waits for any more.
   - **cleanup**: a call pinned to every thread and never dropped (the release of a scope, the close of a worker handle).
   - **worker** (`Worker`) of a thread: what the thread runs its calls with: itself, or a child process it forwards them
     to.
@@ -146,13 +136,16 @@ and puts the outputs into the step's queue.
   runs), a broken executor, a broken child process.
 - **opener**: a context manager factory (`Callable[[], AbstractContextManager[R]]`) that a worker handle enters.
 - **handle**: what an opener yields (an engine, a client, a model).
-  - **worker handle** (`WorkerHandle`, from `worker_handle`): a handle opened once per process on its first use there,
-    by a pool worker, and closed at the end of its block.
+  - **worker handle** (`WorkerHandle`, from `worker_handle`): a handle that each process opens once, for the block of
+    `worker_handle`.
   - **key** of a worker handle: its name in every process.
   - **handle table** (`HandleTable`): the worker handles of one process.
   - **marked** thread (`init_handles`): a thread that uses the handle table.
 
 **Metrics**
+
+A run passes events to a recorder, if the caller gives it one; without a recorder nothing is measured. An event names
+its step by a step id, and the statistics and their hints are derived from the events.
 
 - **step id** (`StepId`): a step occurrence's position in the run's stage: the stages enclosing it and its index in its
   chain.
@@ -169,10 +162,12 @@ and puts the outputs into the step's queue.
 
 **Failures**
 
+The first failure ends a run: the run sets its failure flag, and what has not started is skipped. The end of the block
+raises the errors that ended the run together, each with a note per stage it passed.
+
 - **failure flag** (`FailureFlag`): what is set when a run fails; its pool tasks that have not started are then skipped
   (`PoolTaskSkipped`).
-  - **guarded**: said of a pool task that checks its run's failure flag before it starts; a worker sharing the run's
-    memory sees the flag, another one the copy pickled with the task.
+  - **guarded**: said of a pool task that checks its run's failure flag before it starts.
 - **stage note**: `in stage '<name>'`, added to an error once per stage it passed.
 - **run errors** (`run_errors`): the errors that ended a run, as raised (a user's own exception group stays whole); a
   failed run raises them in one exception group.
@@ -184,6 +179,9 @@ is no metrics event, a friction event neither, an example's outcome no outcome o
 
 **Workspace**
 
+Every tool works on a repository and keeps what it saves in the state directory. A tool starts commands as processes and
+compares a change with a revision.
+
 - **repository** (`Repository`): a checkout of this project, the value every tool function takes.
   - **state directory** (`.checks/`): where the tools keep their snapshots, the friction log and the memos, unversioned.
 - **process run** (`ProcessRun`): the outcome of a command a tool started: its exit code (none after a timeout), stdout
@@ -192,6 +190,9 @@ is no metrics event, a friction event neither, an example's outcome no outcome o
   - **copy** of a revision: its files exported into a directory of its own (`checkout`, `library_copy`).
 
 **Change checks**
+
+These tools compare a change with the state before it. Snapshots compare lines such as the checkers' diagnostics, a
+mutant tells whether the tests catch a bug, and a benchmark comparison measures two revisions.
 
 - **snapshot**: lines saved in the state directory to compare a later state with.
   - **line diff** (`LineDiff`): the lines removed and added between two snapshots, compared as multisets.
@@ -204,6 +205,9 @@ is no metrics event, a friction event neither, an example's outcome no outcome o
   - **run** of a comparison: one measurement of one side; the runs of the two sides are interleaved.
 
 **Docs, renames, examples**
+
+The docs check reads a doc as passages and reports problems, among them a citation of what is not tracked. A rename
+changes a name in the code and in the docs, and the examples are run and type-checked as scripts.
 
 - **citation**: a span in backticks of a doc that names a path, a glob or a dotted name; it must be tracked
   (`docs_check`).
@@ -219,6 +223,9 @@ is no metrics event, a friction event neither, an example's outcome no outcome o
 - **example outcome** (`example_scripts.Outcome`): how an example ran or type-checked.
 
 **Sessions and hooks**
+
+Claude Code writes a transcript per session, which the session tools read for usage and friction. It passes hook events
+to the dispatcher, whose handlers answer with a block, a note or nothing.
 
 - **transcript**: the JSONL file of a Claude Code session.
   - **record** (`Record`): one of its lines, parsed.

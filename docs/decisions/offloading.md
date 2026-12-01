@@ -9,9 +9,8 @@ Decided with it:
 
 - The timing of a pool task is a decorator over the pool calls, so an unmeasured run checks nothing per pool task. The
   guard of the run's failure flag wraps every pool task (`docs/decisions/pools-api.md`).
-- What `io_stage` leaves in the workers belongs to the run's scope, which is released once at the run's end. A step
-  stops consuming early only when its run fails or is cancelled, so one release covers every iterator left, whatever the
-  reason.
+- One release of the run's scope is enough (what it covers: the docstring of `strom._runtime.iterator_registry`),
+  because a step stops consuming early only when its run fails or is cancelled.
 - The module is the interpreters', because it holds run concepts: step ids, the recorder, the failure flag, the scope.
 
 **Measured**, scopes and the measuring decorator (`bin/ab.py`, `BENCH_SCALE=0.5`, 9 interleaved runs each, 2026-11-10):
@@ -23,13 +22,9 @@ the io, cpu, recording and event-loop rows are within noise (p ≥ 0.07); `run_o
 - an `Offloader` ABC with a direct implementation for the reference semantics (`_Direct`, until 2026-11-11: the
   specification imported the runtime to learn what a leaf means, for a null object that repeated the event-loop ItemFn;
   see `docs/decisions/reference-semantics.md`)
-- three release paths (`close_unreceived` with done callbacks, `close_later`, a release of the measured offloader):
-  scopes replaced them
 - reference counting for the results nobody received (3.14t closed them only when the pool thread ran its next task)
 - a flag the pool thread checks after opening, for the results nobody received (races with receiving the result)
 - the run's failure flag for the results nobody received (misses outside cancellation and recorder errors)
-- one `Pooled` per run in the run context (the failure flag referenced twice: a context with two different flags
-  type-checked)
 - the step id in a `ContextVar` (implicit; a branch nothing reached)
 - one `RunContext` ABC for both interpreters (the reference carried an unused failure flag and measuring)
 - the iterator object itself crossing to the event loop (only shared memory allows it)
@@ -49,13 +44,7 @@ the io, cpu, recording and event-loop rows are within noise (p ≥ 0.07); `run_o
 - a `Run` layer per call with the affinity bound into it (an object per pool task)
 - `open_iterator` returning None for an empty iterator (ty rejects `partial` of a generic function returning a union
   with None, `.claude/rules/typing.md`)
-- a key never used in place of that None (2026-11-10 to 2026-11-11: a key that names nothing; `Opened` holds the items
-  and an optional key)
-- the next item as a bound method of the key with a dummy argument (`key.next`, 2026-11-06 to 2026-11-11: a shape for
-  ty's sake, see `docs/decisions/checker-false-positives.md`; `next_item(key)` is a function of the registry like
-  `open_iterator`, and the io rows stay within noise with it: p 0.20–0.97, `bin/ab.py`, `BENCH_SCALE=0.5`, 9 interleaved
-  runs pinned to the P-cores, 2026-11-11)
-- a check of the flag before dispatch, on the event loop (the guard in the worker covers it: a pickled task carries the
-  flag as it was at dispatch)
-- a flag that pickles to a stand-in that is never set (a plain copy needs no code and skips what was dispatched after
-  the failure)
+- a check of the failure flag before dispatch, on the event loop (the guard in the worker covers it: a pickled task
+  carries the flag as it was at dispatch)
+- a failure flag that pickles to a stand-in that is never set (a plain copy needs no code and skips what was dispatched
+  after the failure)
